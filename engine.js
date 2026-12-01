@@ -983,7 +983,10 @@ function runPipeline(s, env, pipe, io, firstIn) {
     } catch (e) { if (e instanceof ShErr) { io.out.push({ t: 'e', s: 'bash: ' + e.message + '\n' }); return { code: 1 }; } throw e; }
     if (!argv.length) { for (const a of assigns) { const q = a.indexOf('='); env.vars[a.slice(0, q)] = a.slice(q + 1); } res = { code: 0 }; stdin = ''; continue; }
     res = runCmd(s, env, argv, inp, io);
-    if (res.ask || res.edit || res.clear || res.tui) { if (pipe.length === 1 && !outT) return res; res = Object.assign({}, res, { ask: null, edit: null, tui: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
+    if (res.ask || res.edit || res.clear || res.tui) { if (pipe.length === 1 && !outT) return res;
+      // A prompt before output that is redirected (ssh host cat f > local, after a password): send the final output to the file.
+      if (pipe.length === 1 && res.ask && !res.edit && !res.tui) { const tgt = abs(env, outT); const wrap = r => { if (r && r.ask) return Object.assign({}, r, { k: a => wrap(r.k(a)) }); if (r && r.o) { try { writeFile(s, env, tgt, r.o, true); } catch (x) { /* target vanished */ } r = Object.assign({}, r, { o: '' }); } return r; }; return wrap(res); }
+      res = Object.assign({}, res, { ask: null, edit: null, tui: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
     let o = res.o || '', e = res.e || '';
     if (toErr) { e += o; o = ''; }
     if (merge && !errT) { o = o + e; e = ''; }
@@ -2661,7 +2664,7 @@ function run(s, text) {
   if (!s.sh) s.sh = freshShell(s);
   const t = text.replace(/\s+$/, '');
   if (t.trim()) { s.hist.push(t.split('\n')[0] + (t.includes('\n') ? ' …' : '')); if (s.hist.length > 500) s.hist.shift(); }
-  try { const r = execText(s, s.sh, t, io); return finishRun(s, io, r); }
+  try { const r = execText(s, s.sh, t, io); if (r && (r.ask || r.edit || r.tui)) { io.out.push(...toOut(r)); r.o = ''; r.e = ''; } return finishRun(s, io, r); }
   catch (x) {
     if (x instanceof ExitSig) { handleExit(s, io, x); return finishRun(s, io, null); }
     if (x instanceof RetSig) return finishRun(s, io, { code: x.code });
@@ -3769,6 +3772,8 @@ CMD.rsync = c => {
   const { o, rest } = getopt(c.a, 'avrzPhnqpe:', { progress: 0, delete: 0, archive: 0, verbose: 0, recursive: 0 });
   if (rest.length < 2) throw err('usage: rsync [OPTION]... SRC [SRC]... DEST');
   const rec = o.a || o.r || o.archive || o.recursive;
+  const rem = rest.find(x => /^[^/]*:/.test(x)); const rpn = rem && peerName(c.s, rem.replace(/^[^@]*@/, '').split(':')[0]);
+  if (rpn && !sshGate(c.s, rem, rpn) && !pkgInstalled(c.s.peers[rpn], 'rsync')) return { e: 'bash: line 1: rsync: command not found\nrsync: connection unexpectedly closed (0 bytes received so far) [sender]\nrsync error: error in rsync protocol data stream (code 12) at io.c(232) [sender=3.4.1]\n(rsync must be installed on both machines)\n', code: 12 };
   if (rest.some(x => /^[^/]*:/.test(x))) return CMD.scp(Object.assign(c, { a: (rec ? ['-r'] : []).concat(o.a || o.p || o.archive ? ['-p'] : [], rest) }));
   return CMD.cp(Object.assign(c, { a: [rec ? '-a' : '-p', ...rest] }));
 };
@@ -3871,6 +3876,7 @@ const DOCS = {
 };
 function seedDocs(s) { for (const p in DOCS) if (!get(s, p)) { mkdirp(s, null, dirname(p)); writeFile(s, null, p, DOCS[p]); const n = get(s, p); n.ctx = 'usr_t'; } }
 API._.seedDocs = seedDocs; API._.DOCS = DOCS;
+API._.PKGS = PKGS; API._.pkgVer = pkgVer;
 
 return API;
 })();

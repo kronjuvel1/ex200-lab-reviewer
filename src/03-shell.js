@@ -359,7 +359,10 @@ function runPipeline(s, env, pipe, io, firstIn) {
     } catch (e) { if (e instanceof ShErr) { io.out.push({ t: 'e', s: 'bash: ' + e.message + '\n' }); return { code: 1 }; } throw e; }
     if (!argv.length) { for (const a of assigns) { const q = a.indexOf('='); env.vars[a.slice(0, q)] = a.slice(q + 1); } res = { code: 0 }; stdin = ''; continue; }
     res = runCmd(s, env, argv, inp, io);
-    if (res.ask || res.edit || res.clear || res.tui) { if (pipe.length === 1 && !outT) return res; res = Object.assign({}, res, { ask: null, edit: null, tui: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
+    if (res.ask || res.edit || res.clear || res.tui) { if (pipe.length === 1 && !outT) return res;
+      // A prompt before output that is redirected (ssh host cat f > local, after a password): send the final output to the file.
+      if (pipe.length === 1 && res.ask && !res.edit && !res.tui) { const tgt = abs(env, outT); const wrap = r => { if (r && r.ask) return Object.assign({}, r, { k: a => wrap(r.k(a)) }); if (r && r.o) { try { writeFile(s, env, tgt, r.o, true); } catch (x) { /* target vanished */ } r = Object.assign({}, r, { o: '' }); } return r; }; return wrap(res); }
+      res = Object.assign({}, res, { ask: null, edit: null, tui: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
     let o = res.o || '', e = res.e || '';
     if (toErr) { e += o; o = ''; }
     if (merge && !errT) { o = o + e; e = ''; }

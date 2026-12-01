@@ -22,7 +22,7 @@ function run(s, text) {
   if (!s.sh) s.sh = freshShell(s);
   const t = text.replace(/\s+$/, '');
   if (t.trim()) { s.hist.push(t.split('\n')[0] + (t.includes('\n') ? ' …' : '')); if (s.hist.length > 500) s.hist.shift(); }
-  try { const r = execText(s, s.sh, t, io); return finishRun(s, io, r); }
+  try { const r = execText(s, s.sh, t, io); if (r && (r.ask || r.edit || r.tui)) { io.out.push(...toOut(r)); r.o = ''; r.e = ''; } return finishRun(s, io, r); }
   catch (x) {
     if (x instanceof ExitSig) { handleExit(s, io, x); return finishRun(s, io, null); }
     if (x instanceof RetSig) return finishRun(s, io, { code: x.code });

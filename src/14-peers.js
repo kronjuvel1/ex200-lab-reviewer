@@ -177,6 +177,8 @@ CMD.rsync = c => {
   const { o, rest } = getopt(c.a, 'avrzPhnqpe:', { progress: 0, delete: 0, archive: 0, verbose: 0, recursive: 0 });
   if (rest.length < 2) throw err('usage: rsync [OPTION]... SRC [SRC]... DEST');
   const rec = o.a || o.r || o.archive || o.recursive;
+  const rem = rest.find(x => /^[^/]*:/.test(x)); const rpn = rem && peerName(c.s, rem.replace(/^[^@]*@/, '').split(':')[0]);
+  if (rpn && !sshGate(c.s, rem, rpn) && !pkgInstalled(c.s.peers[rpn], 'rsync')) return { e: 'bash: line 1: rsync: command not found\nrsync: connection unexpectedly closed (0 bytes received so far) [sender]\nrsync error: error in rsync protocol data stream (code 12) at io.c(232) [sender=3.4.1]\n(rsync must be installed on both machines)\n', code: 12 };
   if (rest.some(x => /^[^/]*:/.test(x))) return CMD.scp(Object.assign(c, { a: (rec ? ['-r'] : []).concat(o.a || o.p || o.archive ? ['-p'] : [], rest) }));
   return CMD.cp(Object.assign(c, { a: [rec ? '-a' : '-p', ...rest] }));
 };

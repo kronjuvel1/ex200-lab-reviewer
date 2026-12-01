@@ -75,3 +75,4 @@ const DOCS = {
 };
 function seedDocs(s) { for (const p in DOCS) if (!get(s, p)) { mkdirp(s, null, dirname(p)); writeFile(s, null, p, DOCS[p]); const n = get(s, p); n.ctx = 'usr_t'; } }
 API._.seedDocs = seedDocs; API._.DOCS = DOCS;
+API._.PKGS = PKGS; API._.pkgVer = pkgVer;
