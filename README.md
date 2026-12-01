@@ -1,5 +1,7 @@
 # RHCSA 10 Lab
 
+**Live:** https://ex200-lab-reviewer.vercel.app
+
 A browser-based practice lab for the **Red Hat Certified System Administrator (EX200) exam on RHEL 10**. You get a simulated RHEL 10 server with a root shell, a task sheet, and a grader that inspects the *state of the machine* — not the commands you typed — so any valid method passes.
 
 > Unofficial study aid. Not affiliated with or endorsed by Red Hat. The shell is a simulation written in JavaScript; for final preparation, also practise on a real RHEL 10 / CentOS Stream 10 VM (see [Real-VM mode](#real-vm-mode)).
