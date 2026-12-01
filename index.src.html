@@ -12,9 +12,9 @@
 <body>
 <header class="top">
   <div class="brand"><span class="logo" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg></span><h1>RHCSA 10 Lab <b>/ EX200</b></h1><span>Practice on a simulated RHEL 10 server</span></div>
-  <nav class="modes" aria-label="Mode"><button id="m-practice" aria-pressed="true">Practice</button><button id="m-mock-a" aria-pressed="false">Mock A</button><button id="m-mock-b" aria-pressed="false">Mock B</button><button id="m-random" aria-pressed="false">Random exam</button></nav>
+  <nav class="modes" aria-label="Mode"><button id="m-practice" aria-pressed="true">Practice</button><button id="m-mock-a" aria-pressed="false">Mock A</button><button id="m-mock-b" aria-pressed="false">Mock B</button><button id="m-mock-c" aria-pressed="false" title="Uses two machines: servera and serverb">Mock C</button><button id="m-random" aria-pressed="false">Random exam</button></nav>
   <div class="stats" id="stats"></div>
-  <div class="hdr-tools"><div class="seg" role="radiogroup" aria-label="Theme" id="theme"></div><button class="iconbtn" id="b-help" aria-label="Keyboard shortcuts and help" title="Shortcuts & help"></button></div>
+  <div class="hdr-tools"><div class="seg" role="radiogroup" aria-label="Theme" id="theme"></div><button class="iconbtn" id="b-progress" aria-label="Readiness and progress" title="Readiness & progress"></button><button class="iconbtn" id="b-help" aria-label="Keyboard shortcuts and help" title="Shortcuts & help"></button></div>
 </header>
 <main class="app">
   <aside class="rail" id="rail" aria-label="Objectives"></aside>
@@ -40,8 +40,11 @@
 <div class="helpgrid">
 <div><h4>Terminal</h4><dl class="keys"><dt><kbd>Tab</kbd></dt><dd>Complete commands, options, units, users, packages and paths — press twice to list every match</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Command history</dd><dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Cancel the line or prompt</dd><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>Clear the screen</dd><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Exit a su/ssh shell, end at&gt; input</dd></dl></div>
 <div><h4>App</h4><dl class="keys"><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Search tasks</dd><dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next task</dd><dt><kbd>Alt</kbd> <kbd>C</kbd></dt><dd>Run the coach</dd><dt><kbd>Esc</kbd></dt><dd>Back to the terminal</dd><dt>Drag title bar</dt><dd>Pop the terminal out; double-click to dock</dd></dl></div>
+<div class="full"><h4>Two machines</h4><p class="small">The terminal starts on this server (servera). <code>serverb</code> is a second simulated RHEL 10 machine on the same network: <code>ssh user@serverb</code> logs you in to it (the title bar turns amber), <code>exit</code> brings you back, and <code>scp</code>, <code>rsync</code> and <code>ssh-copy-id</code> work between the two. Root cannot log in to serverb with a password, as on a default RHEL 10 install.</p></div>
 <div class="full"><h4>Grading</h4><p class="small">The grader inspects the machine, not your commands — any valid method passes. “now” is the live VM; “boot” is the same VM after a simulated reboot (fstab, enabled units, permanent firewall, SELinux config…). Editors (<code>vim</code>, <code>crontab -e</code>, <code>visudo</code>) open a real vim. The VM is simulated in your browser; nothing leaves your device.</p></div>
 </div></div></div>
+<div class="modal" id="progdlg" role="dialog" aria-modal="true" aria-labelledby="prog-t"><div class="dialog wide prog"><div class="dlg-head"><h3 id="prog-t">Readiness by objective</h3><button class="iconbtn" id="prog-x" aria-label="Close"></button></div><div id="prog-body"></div>
+<div class="progfoot"><p class="small">Progress is saved only in this browser. Export it to move to another device or browser, or to keep a backup.</p><div class="dlg-actions"><button class="btn" id="b-export"></button><button class="btn" id="b-import"></button><input type="file" id="f-import" accept="application/json,.json" hidden></div></div></div></div>
 <div class="toast" id="toast"></div>
 <script>/*CMJS*/</script>
 <script>/*ENGINE*/</script>
@@ -50,7 +53,7 @@
 {
 const $ = s => document.querySelector(s);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const IC = { sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>', monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>', help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>', bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/>', steth: '<path d="M11 2v2M5 2v2M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/><path d="M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>', eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>', refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>', arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>', copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>', check: '<path d="M20 6 9 17l-5-5"/>', dice: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 8h.01M16 8h.01M8 16h.01M16 16h.01M12 12h.01"/>', play: '<path d="m6 3 14 9-14 9V3z"/>', flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>' };
+const IC = { sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>', monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>', help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>', bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/>', steth: '<path d="M11 2v2M5 2v2M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/><path d="M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>', eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>', refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>', arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>', copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>', check: '<path d="M20 6 9 17l-5-5"/>', dice: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 8h.01M16 8h.01M8 16h.01M16 16h.01M12 12h.01"/>', play: '<path d="m6 3 14 9-14 9V3z"/>', flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>', chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>', upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>' };
 const ic = (n, s) => `<svg class="ic" width="${s || 15}" height="${s || 15}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 const META = LAB.META; const metaOf = id => META.find(t => t.id === id);
 const CATS = [...new Set(META.map(t => t.cat))];
@@ -58,7 +61,8 @@ const LEVELS = ['Trainee', 'Operator', 'Junior admin', 'Sysadmin', 'Senior sysad
 const DAY = 86400000, INTERVALS = [0.25, 1, 3, 7, 16, 35];
 const KEY = 'rhcsa10-lab-v1';
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-let P = Object.assign({ done: {}, xp: 0, streak: 0, best: 0, srs: {}, times: {}, exams: {}, seeds: {}, vim: true }, store.get(KEY, {}));
+const P0 = () => ({ done: {}, xp: 0, streak: 0, best: 0, srs: {}, times: {}, exams: {}, seeds: {}, vim: true, examCats: {}, examCond: false });
+let P = Object.assign(P0(), store.get(KEY, {}));
 const save = () => store.set(KEY, P);
 // ---------------- theme ----------------
 function applyTheme() { const th = P.theme || 'system'; if (th === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = th; document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.t === th))); }
@@ -69,6 +73,55 @@ applyTheme();
 function ask(title, desc, ok, danger) { return new Promise(res => { const d = document.getElementById('dlg'); document.getElementById('dlg-t').textContent = title; document.getElementById('dlg-d').textContent = desc; const okB = document.getElementById('dlg-ok'), noB = document.getElementById('dlg-no'); okB.textContent = ok || 'Continue'; okB.className = 'btn ' + (danger ? 'danger' : 'pri'); d.classList.add('on'); setTimeout(() => okB.focus(), 20); const done = v => { d.classList.remove('on'); okB.onclick = noB.onclick = d.onclick = d.onkeydown = null; res(v); setTimeout(() => document.getElementById('tin').focus(), 20); }; okB.onclick = () => done(true); noB.onclick = () => done(false); d.onclick = e => { if (e.target === d) done(false); }; d.onkeydown = e => { if (e.key === 'Escape') done(false); }; }); }
 document.getElementById('b-help').innerHTML = ic('help', 16); document.getElementById('help-x').innerHTML = ic('x', 16);
 const helpDlg = document.getElementById('helpdlg'); document.getElementById('b-help').onclick = () => helpDlg.classList.add('on'); document.getElementById('help-x').onclick = () => helpDlg.classList.remove('on'); helpDlg.onclick = e => { if (e.target === helpDlg) helpDlg.classList.remove('on'); };
+// ---------------- readiness by objective, export / import ----------------
+const progDlg = $('#progdlg'); $('#b-progress').innerHTML = ic('chart', 16); $('#prog-x').innerHTML = ic('x', 16);
+$('#b-export').innerHTML = ic('download', 14) + 'Export progress'; $('#b-import').innerHTML = ic('upload', 14) + 'Import progress';
+// One task counts 1 if solved without the solution, 0.5 with it, and a quarter less while its review is due.
+function taskScore(id) { const d = P.done[id]; if (!d) return 0; return (d.assisted ? 0.5 : 1) * (isDue(id) ? 0.75 : 1); }
+function readiness() {
+  return CATS.map(cat => {
+    const ts = META.filter(t => t.cat === cat); const prac = ts.reduce((a, t) => a + taskScore(t.id), 0) / ts.length;
+    const ex = (P.examCats || {})[cat] || []; const exRate = ex.length ? ex.reduce((a, b) => a + b, 0) / ex.length : null;
+    return { cat, ts, prac, ex, exRate, score: exRate == null ? prac : 0.6 * prac + 0.4 * exRate, clean: ts.filter(t => P.done[t.id] && !P.done[t.id].assisted).length, asst: ts.filter(t => P.done[t.id] && P.done[t.id].assisted).length, due: ts.filter(t => isDue(t.id)).length };
+  });
+}
+function nextIn(cat) { const ts = META.filter(t => t.cat === cat); return ts.find(t => isDue(t.id)) || ts.find(t => !P.done[t.id]) || ts.find(t => P.done[t.id].assisted) || ts.slice().sort((a, b) => ((P.srs[a.id] || {}).box || 0) - ((P.srs[b.id] || {}).box || 0))[0]; }
+const EXAM_LABEL = { 'mock-a': 'Mock A', 'mock-b': 'Mock B', 'mock-c': 'Mock C', random: 'Random' };
+function renderProgress() {
+  const R = readiness(); const overall = Math.round(100 * R.reduce((a, r) => a + r.score * r.ts.length, 0) / META.length);
+  const lvl = v => v >= 0.8 ? 'good' : v >= 0.5 ? 'mid' : 'low';
+  const weak = R.slice().sort((a, b) => a.score - b.score).filter(r => r.score < 0.8).slice(0, 3);
+  const best = Object.keys(EXAM_LABEL).filter(k => P.exams[k] != null);
+  $('#prog-body').innerHTML = `<div class="rhead"><div class="rbig ${lvl(overall / 100)}"><b>${overall}%</b><span>overall</span></div><div class="rexams"><span class="small">Best mock exam scores</span><div>${best.length ? best.map(k => `<span class="chip ${P.exams[k] >= 210 ? 'okc' : 'red'}">${EXAM_LABEL[k]} ${P.exams[k]}/300</span>`).join(' ') : '<span class="small">None yet — exam results also count towards the scores below.</span>'}</div></div></div>`
+    + (weak.length ? `<div class="focus"><h4>Focus next</h4>${weak.map(r => { const t = nextIn(r.cat); return `<div class="frow"><span class="fcat">${esc(r.cat)} <b>${Math.round(r.score * 100)}%</b></span><span class="small">${esc(t.title)}${isDue(t.id) ? ' · review due' : !P.done[t.id] ? ' · not solved yet' : ''}</span><button class="btn sm" data-go="${t.id}">Practise ${ic('arrow', 14)}</button></div>`; }).join('')}</div>` : '<p class="small">Every objective is at 80% or more. Keep up the reviews and take a mock exam.</p>')
+    + `<div class="rtable" role="table" aria-label="Readiness by objective"><div class="rrow rh" role="row"><span role="columnheader">Objective</span><span role="columnheader">Solved</span><span role="columnheader">Due</span><span role="columnheader">Mock exams</span><span role="columnheader">Readiness</span></div>${R.map(r => `<div class="rrow" role="row"><span role="cell">${esc(r.cat)}</span><span role="cell">${r.clean}/${r.ts.length}${r.asst ? `<i class="small"> +${r.asst} with solution</i>` : ''}</span><span role="cell">${r.due || '–'}</span><span role="cell">${r.exRate == null ? '–' : `${Math.round(r.exRate * 100)}% <i class="small">of ${r.ex.length}</i>`}</span><span role="cell" class="rbar ${lvl(r.score)}"><span class="bar"><i style="width:${Math.round(r.score * 100)}%"></i></span><b>${Math.round(r.score * 100)}%</b></span></div>`).join('')}</div>`
+    + `<p class="small">A task counts fully when you solved it without viewing the solution, half when you used the solution, and a quarter less while its review is due. After mock exams, your pass rate on each objective's exam tasks (the last 8) makes up 40% of its score.</p>`;
+  $('#prog-body').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { progDlg.classList.remove('on'); if (mode !== 'practice') setMode('practice'); go(b.dataset.go); });
+}
+$('#b-progress').onclick = () => { renderProgress(); progDlg.classList.add('on'); $('#prog-x').focus(); };
+$('#prog-x').onclick = () => { progDlg.classList.remove('on'); tin.focus(); }; progDlg.onclick = e => { if (e.target === progDlg) progDlg.classList.remove('on'); };
+$('#b-export').onclick = () => {
+  const data = { app: 'rhcsa10-lab', format: 1, exported: new Date().toISOString(), progress: P, history: store.get(KEY + '-hist', []) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = `rhcsa10-lab-progress-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); toast('Progress exported');
+};
+$('#b-import').onclick = () => $('#f-import').click();
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+$('#f-import').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  f.text().then(txt => {
+    let d = null; try { d = JSON.parse(txt); } catch (x) { /* not JSON */ }
+    const pr = d && d.app === 'rhcsa10-lab' ? d.progress : null;
+    if (!isObj(pr) || !isObj(pr.done) || typeof pr.xp !== 'number' || (pr.srs && !isObj(pr.srs))) { toast('That file is not an RHCSA 10 Lab progress export'); return; }
+    ask('Replace your progress?', `The progress in this browser (${Object.keys(P.done).length} tasks done, ${P.xp} XP) will be replaced with the file's (${Object.keys(pr.done).length} tasks done, ${pr.xp} XP).`, 'Replace progress', true).then(ok => {
+      if (!ok) return; const keep = { theme: P.theme, term: P.term, vim: P.vim };
+      const known = Object.keys(P0()).concat(['hideDone']); const clean = {}; for (const k of known) if (k in pr) clean[k] = pr[k];
+      P = Object.assign(P0(), clean, keep); save();
+      if (Array.isArray(d.history)) { hist = d.history.filter(x => typeof x === 'string').slice(-120); store.set(KEY + '-hist', hist); }
+      renderAll(); renderProgress(); toast('Progress imported');
+    });
+  });
+};
 const fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const par = t => Math.round(t.xp * 12 * (t.diff === 3 ? 1.25 : 1));
 
@@ -135,7 +188,7 @@ $('#b-grub').onclick = () => { if (guardExam()) return; tin.value = ''; pending 
 $('#b-reset').onclick = () => {
   if (guardExam()) return;
   if (mode === 'exam') { ask('Wipe the exam server?', 'This throws away every change you made on the exam VM. The timer keeps running.', 'Wipe VM', true).then(ok => { if (!ok) return; exam.m = LAB.examMachine(exam.def); saveExam(); tout.innerHTML = ''; banner(); setPrompt(RH.promptOf(M())); updHost(); }); return; }
-  else { const a = attempt(cur); a.m = LAB.practiceMachine(a.task); a.log = null; a.start = Date.now(); a.awarded = false; }
+  else { const a = attempt(cur); a.m = LAB.practiceMachine(a.task); a.log = null; a.start = Date.now(); a.awarded = false; a.checkRes = null; a.checks = 0; }
   tout.innerHTML = ''; banner(); setPrompt(RH.promptOf(M())); updHost(); afterCommand(); tin.focus();
 };
 function confirmBtn(b, q) { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; return true; } b.dataset.label = b.textContent; b.dataset.armed = 1; b.textContent = q; setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; } }, 3500); return false; }
@@ -304,7 +357,9 @@ $('#ed-save').onclick = edSave; $('#ed-quit').onclick = () => closeEditor();
 
 // ---------------- grading, scoring, spaced repetition ----------------
 let lastGrade = null;
-function afterCommand() { if (mode === 'exam') { saveExam(); return; } const a = attempt(cur); lastGrade = RH.grade(a.m, a.task); renderChecks(); if (lastGrade.pass && !a.awarded) award(a); }
+function afterCommand() { if (mode === 'exam') { saveExam(); return; } const a = attempt(cur); lastGrade = RH.grade(a.m, a.task); renderChecks(); if (lastGrade.pass && !a.awarded && !P.examCond) award(a); }
+// Exam conditions (practice): no hints, coach or live checks — grade on demand, after a simulated reboot.
+function checkWork() { const a = attempt(cur); const g = RH.grade(a.m, a.task); a.checkRes = Object.assign({ at: Date.now() }, g); a.checks = (a.checks || 0) + 1; if (g.pass) { if (!a.awarded) award(a); else toast('Still passing'); } else toast(`Not yet: ${g.items.filter(i => !i.live || i.boot === false).length + (g.bootErrs.length ? 1 : 0)} check${g.items.filter(i => !i.live || i.boot === false).length + (g.bootErrs.length ? 1 : 0) === 1 ? '' : 's'} failing`); renderSheet(); }
 function isDue(id) { const r = P.srs[id]; return !!(r && P.done[id] && r.due <= Date.now()); }
 function award(a) {
   a.awarded = true; const t = a.task, id = t.id; const first = !P.done[id]; const due = isDue(id);
@@ -361,10 +416,10 @@ function renderRail() {
 $('#picker').onchange = e => go(e.target.value);
 const DIFF = ['', 'Warm-up', 'Exam-level', 'Tricky'];
 function renderChecks() {
-  const box = $('#checks'); if (!box || !lastGrade) return; const t = curTask();
-  const n = lastGrade.items.length, ok = lastGrade.items.filter(i => i.live && i.boot !== false).length;
+  const box = $('#checks'); const a0 = mode === 'practice' ? attempt(cur) : null; const G = P.examCond && a0 ? a0.checkRes : lastGrade; if (!box || !G) return; const t = curTask();
+  const n = G.items.length, ok = G.items.filter(i => i.live && i.boot !== false).length;
   const prog = $('#chkprog'); if (prog) prog.innerHTML = `<span>${ok}/${n} checks passing</span><div class="bar"><i style="width:${n ? ok / n * 100 : 0}%"></i></div>`;
-  box.innerHTML = lastGrade.items.map(i => { const okk = i.live && i.boot !== false; return `<li class="${okk ? 'pass' : ''}"><span class="ck">${okk ? ic('check', 13) : ''}</span><span>${esc(i.label)}</span><span class="pills"><span class="pill ${i.live ? 'y' : ''}" title="On the running VM">now</span>${t.persist ? `<span class="pill ${i.boot ? 'y' : ''}" title="After a simulated reboot">boot</span>` : ''}</span></li>`; }).join('') + (lastGrade.bootErrs.length ? `<li class="bootfail"><span class="ck">!</span><span><b>A reboot would fail:</b> ${esc(lastGrade.bootErrs.join(' · '))}</span></li>` : '');
+  box.innerHTML = G.items.map(i => { const okk = i.live && i.boot !== false; return `<li class="${okk ? 'pass' : ''}"><span class="ck">${okk ? ic('check', 13) : ''}</span><span>${esc(i.label)}</span><span class="pills"><span class="pill ${i.live ? 'y' : ''}" title="On the running VM">now</span>${t.persist ? `<span class="pill ${i.boot ? 'y' : ''}" title="After a simulated reboot">boot</span>` : ''}</span></li>`; }).join('') + (G.bootErrs.length ? `<li class="bootfail"><span class="ck">!</span><span><b>A reboot would fail:</b> ${esc(G.bootErrs.join(' · '))}</span></li>` : '');
   if (panel === 'coach') renderPanel();
 }
 let panel = null;
@@ -374,7 +429,7 @@ function renderPanel() {
   if (!panel) { box.innerHTML = ''; box.hidden = true; return; } box.hidden = false;
   if (panel === 'coach') { const tips = RH.coach(a.m, a.task); box.innerHTML = `<div class="panelhead">${ic('steth', 14)}<b>Coach</b><span class="small">diagnoses the VM, never gives the answer · free</span></div>` + (tips.length ? `<ul class="coach">${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="small">${lastGrade && lastGrade.pass ? 'Nothing to flag — all checks pass.' : 'No common mistakes spotted. Compare the task wording with the unchecked lines.'}</p>`); }
   if (panel === 'hint') { box.innerHTML = `<div class="panelhead">${ic('bulb', 14)}<b>Hints</b><span class="small">${a.hints}/${t.hints.length} used · each costs 25% of the XP</span></div>` + (a.hints ? t.hints.slice(0, a.hints).map((x, i) => `<p class="hint"><span>${i + 1}</span>${esc(x)}</p>`).join('') : '<p class="small">No hints revealed yet.</p>') + (a.hints < t.hints.length ? `<button class="btn sm" id="b-morehint">${ic('bulb', 14)}Reveal ${a.hints ? 'next' : 'a'} hint</button>` : ''); const mh = $('#b-morehint'); if (mh) mh.onclick = () => { a.hints++; renderPanel(); }; }
-  if (panel === 'sol') { box.innerHTML = `<div class="panelhead">${ic('eye', 14)}<b>One possible solution</b><button class="btn sm ghost" id="b-copy" style="margin-left:auto">${ic('copy', 14)}Copy</button></div><pre class="sol">${esc(t.sol.join('\n'))}</pre><p class="small">Any method that reaches the same end state passes.</p>`; $('#b-copy').onclick = e => { const b = e.currentTarget; navigator.clipboard.writeText(t.sol.join('\n')).then(() => { b.innerHTML = ic('check', 14) + 'Copied'; }, () => { b.textContent = 'Select & copy'; }); }; }
+  if (panel === 'sol') { box.innerHTML = `<div class="panelhead">${ic('eye', 14)}<b>One possible solution</b><button class="btn sm ghost" id="b-copy" style="margin-left:auto">${ic('copy', 14)}Copy</button></div><pre class="sol">${esc(t.sol.join('\n'))}</pre>${t.answers ? `<p class="small">This solution stops at prompts. Answer them in order: ${t.answers.map(x => `<code>${esc(x)}</code>`).join(' → ')} (the host-key question first, then passwords).</p>` : ''}<p class="small">Any method that reaches the same end state passes.</p>`; $('#b-copy').onclick = e => { const b = e.currentTarget; navigator.clipboard.writeText(t.sol.join('\n')).then(() => { b.innerHTML = ic('check', 14) + 'Copied'; }, () => { b.textContent = 'Select & copy'; }); }; }
 }
 function renderSheet() {
   const sh = $('#sheet');
@@ -397,13 +452,15 @@ function renderSheet() {
     <h2>${esc(t.title)}</h2>
     ${a.awarded ? `<div class="banner win">${ic('check', 16)}<span class="grow">Solved${d && d.assisted ? ' with the solution' : ''}</span><button class="btn sm" id="b-again">${ic('shuffle', 14)}New variant</button><button class="btn sm pri" id="b-next">Next ${ic('arrow', 14)}</button></div>` : ''}
     <div class="desc">${t.desc}</div>
-    <div class="toolbar"><button class="btn sm" id="b-coach" aria-pressed="false" title="Why is it failing? (Alt+C)">${ic('steth', 14)}Coach</button><button class="btn sm" id="b-hint" aria-pressed="false">${ic('bulb', 14)}Hint${a.hints ? ` <span class="count">${a.hints}</span>` : ''}</button><button class="btn sm" id="b-sol" aria-pressed="false">${ic('eye', 14)}Solution</button><span class="grow"></span>${a.awarded ? '' : `<button class="iconbtn" id="b-var" title="New variant: same skill, different names and numbers" aria-label="New variant">${ic('shuffle', 16)}</button>`}</div>
+    <div class="toolbar">${P.examCond ? `<button class="btn sm pri" id="b-check" title="Grade the VM now, including a simulated reboot">${ic('flag', 14)}Check my work</button>` : `<button class="btn sm" id="b-coach" aria-pressed="false" title="Why is it failing? (Alt+C)">${ic('steth', 14)}Coach</button><button class="btn sm" id="b-hint" aria-pressed="false">${ic('bulb', 14)}Hint${a.hints ? ` <span class="count">${a.hints}</span>` : ''}</button><button class="btn sm" id="b-sol" aria-pressed="false">${ic('eye', 14)}Solution</button>`}<span class="grow"></span><label class="switch" title="Exam conditions: no hints, coach, solution or live checks — check your work when you think you are done"><input type="checkbox" id="b-xcond"${P.examCond ? ' checked' : ''}><span></span>Exam conditions</label>${a.awarded ? '' : `<button class="iconbtn" id="b-var" title="New variant: same skill, different names and numbers" aria-label="New variant">${ic('shuffle', 16)}</button>`}</div>
     <div class="panel" id="panel" hidden></div>
-    <div class="sec"><div class="sechead"><h4>Grader checklist</h4><div class="clock" id="clock"></div></div><div class="chkprog" id="chkprog"></div><ul class="checks" id="checks"></ul><p class="legend"><span class="pill y">now</span> passes on the running VM · <span class="pill y">boot</span> still passes after a simulated reboot</p></div>`;
+    <div class="sec"><div class="sechead"><h4>Grader checklist</h4><div class="clock" id="clock"></div></div>${P.examCond && !a.checkRes ? `<p class="small xhide">Hidden under exam conditions. Work until you think the task is done, then press <b>Check my work</b> — the VM is graded as it is now and after a simulated reboot, just like the exam.</p>` : `${P.examCond ? `<p class="small xnote">Result of check ${a.checks} at ${new Date(a.checkRes.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} — it does not update until you check again.</p>` : ''}<div class="chkprog" id="chkprog"></div><ul class="checks" id="checks"></ul><p class="legend"><span class="pill y">now</span> passes on the running VM · <span class="pill y">boot</span> still passes after a simulated reboot</p>`}</div>`;
   renderChecks(); tickClock(); renderPanel();
   const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
   const toggle = k => { panel = panel === k ? null : k; renderPanel(); };
   on('#b-coach', () => toggle('coach'));
+  on('#b-check', checkWork);
+  const xc = $('#b-xcond'); if (xc) xc.onchange = () => { P.examCond = xc.checked; save(); panel = null; renderSheet(); afterCommand(); toast(P.examCond ? 'Exam conditions on — no hints or live checks' : 'Exam conditions off'); };
   on('#b-hint', () => { if (panel !== 'hint' && !a.hints && !a.awarded) { a.hints = 1; } toggle('hint'); renderSheetCount(); });
   on('#b-sol', () => { if (panel === 'sol') return toggle('sol'); if (a.sol || a.awarded) { a.sol = true; return toggle('sol'); } ask('Show the solution?', 'You can still finish the task, but it will earn no XP and resets your streak.', 'Show solution', true).then(ok => { if (!ok) return; a.sol = true; panel = 'sol'; renderPanel(); }); });
   const reroll = () => { saveLog(); panel = null; attempt(cur, true); restoreTerm(); renderSheet(); afterCommand(); tin.focus(); toast('New variant loaded on a fresh VM'); };
@@ -425,7 +482,7 @@ function saveExam() { if (exam) store.set(KEY + '-exam', { def: exam.def, end: e
 function renderExamIntro() {
   const def = examView; const best = P.exams[def.random ? 'random' : def.id];
   $('#sheet').innerHTML = `<div class="intro"><span class="chip red" style="justify-self:start">${def.ids.length} tasks · ${def.minutes} minutes</span><h2>${esc(def.title)}</h2>
-  <p class="desc">One shared RHEL 10 server, like the real EX200. ${def.random ? 'Tasks, names and numbers are randomised every time. ' : ''}Tasks build on each other${def.repos ? '' : ' — <b>start by configuring the repositories</b>, other tasks need them'}. There are no hints and no live checks. When you submit (or time runs out), the VM is rebooted and every task is graded; you need <b>210 / 300</b> to pass.</p>
+  <p class="desc">One shared RHEL 10 server${def.ids.some(id => ['scp', 'ssh-remote'].includes(id)) ? ', plus <code>serverb</code>, a second machine you reach with ssh' : ''}, like the real EX200. ${def.random ? 'Tasks, names and numbers are randomised every time. ' : ''}Tasks build on each other${def.repos ? '' : ' — <b>start by configuring the repositories</b>, other tasks need them'}. There are no hints and no live checks. When you submit (or time runs out), the VM is rebooted and every task is graded; you need <b>210 / 300</b> to pass.</p>
   <p class="desc">Careful with <code>/etc/fstab</code> — a bad line means an unbootable server, and every task that must survive a reboot fails.</p>
   ${best != null ? `<p class="small">Your best${def.random ? ' random-exam' : ''} score: ${best} / 300</p>` : ''}
   <div class="actions"><button class="btn pri" id="b-start">Start exam</button>${def.random ? '<button class="btn" id="b-shuffle">Shuffle again</button>' : ''}</div></div>`;
@@ -439,7 +496,9 @@ function submitExam() {
   if (!exam || exam.submitted) return; const res = {}; let pts = 0, tot = 0; const b = RH.clone(exam.m); exam.bootErrs = RH.boot(b);
   for (const t of exam.tasks) { const g = RH.grade(exam.m, t); res[t.id] = { pass: g.pass, items: g.items }; tot += t.xp; if (g.pass) pts += t.xp; }
   exam.coach = RH.coach(exam.m, null); exam.submitted = true; exam.results = res; exam.score = Math.round(pts / tot * 300);
-  const k = exam.def.random ? 'random' : exam.def.id; P.exams[k] = Math.max(P.exams[k] || 0, exam.score); save(); saveExam();
+  const k = exam.def.random ? 'random' : exam.def.id; P.exams[k] = Math.max(P.exams[k] || 0, exam.score);
+  P.examCats = P.examCats || {}; for (const t of exam.tasks) P.examCats[t.cat] = (P.examCats[t.cat] || []).concat(res[t.id].pass ? 1 : 0).slice(-8);
+  save(); saveExam();
   print('\n# Exam submitted. The server was rebooted and graded.\n', 'sys'); renderAll();
 }
 function renderResults() {
@@ -456,20 +515,20 @@ function renderResults() {
 }
 function setMode(m) {
   saveLog();
-  ['practice', 'mock-a', 'mock-b', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m)));
+  ['practice', 'mock-a', 'mock-b', 'mock-c', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m)));
   if (m === 'practice') { mode = 'practice'; examView = null; if (exam && exam.submitted) { exam = null; store.set(KEY + '-exam', null); } const h = location.hash.slice(1); if (metaOf(h)) cur = h; else if (!metaOf(cur)) cur = META[0].id; restoreTerm(); renderAll(); afterCommand(); return; }
   mode = 'exam';
   const want = m === 'random' ? null : LAB.EXAMS.find(e => e.id === m);
   const same = d => want ? d.id === want.id : !!d.random;
   if (exam && !same(exam.def)) exam = exam.submitted ? null : exam;
-  if (exam && !same(exam.def)) { examView = exam.def; m = exam.def.random ? 'random' : exam.def.id; ['practice', 'mock-a', 'mock-b', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m))); toast('Finish or submit the running exam first'); }
+  if (exam && !same(exam.def)) { examView = exam.def; m = exam.def.random ? 'random' : exam.def.id; ['practice', 'mock-a', 'mock-b', 'mock-c', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m))); toast('Finish or submit the running exam first'); }
   if (!exam) { const saved = store.get(KEY + '-exam', null); if (saved && saved.def && same(saved.def) && saved.m && !saved.submitted) { const mm = RH.deserialize(saved.m); if (mm) exam = { def: saved.def, tasks: LAB.examTasks(saved.def), m: mm, end: saved.end, submitted: false, results: null, marks: saved.marks || {} }; } }
   if (exam) { examView = exam.def; cur = exam.def.ids.includes(cur) ? cur : exam.def.ids[0]; tout.innerHTML = ''; banner(); print('# (resumed)\n\n', 'dim'); setPrompt(RH.promptOf(exam.m)); updHost(); }
   else { examView = want || LAB.randomExam(1 + Math.floor(Math.random() * 99999)); tout.innerHTML = ''; print('# Start the exam from the panel on the right.\n', 'sys'); setPrompt(''); }
   renderAll();
 }
 function renderAll() { renderStats(); renderRail(); renderSheet(); }
-$('#m-practice').onclick = () => setMode('practice'); $('#m-mock-a').onclick = () => setMode('mock-a'); $('#m-mock-b').onclick = () => setMode('mock-b'); $('#m-random').onclick = () => setMode('random');
+$('#m-practice').onclick = () => setMode('practice'); $('#m-mock-a').onclick = () => setMode('mock-a'); $('#m-mock-b').onclick = () => setMode('mock-b'); $('#m-mock-c').onclick = () => setMode('mock-c'); $('#m-random').onclick = () => setMode('random');
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (mode === 'practice' && metaOf(h) && h !== cur) go(h); });
 
 
@@ -525,7 +584,7 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); if (mode !== 'practice') return; const s = $('#tsearch'); if (s && getComputedStyle($('#rail')).display !== 'none') { s.focus(); s.select(); } else $('#picker').focus(); return; }
   if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); nextTask(e.key === 'ArrowDown' ? 1 : -1); return; }
-  if (e.altKey && k === 'c' && mode === 'practice') { e.preventDefault(); panel = panel === 'coach' ? null : 'coach'; renderPanel(); return; }
+  if (e.altKey && k === 'c' && mode === 'practice' && !P.examCond) { e.preventDefault(); panel = panel === 'coach' ? null : 'coach'; renderPanel(); return; }
   if (e.key === 'Escape' && !$('#modal').classList.contains('on')) { if ($('#helpdlg').classList.contains('on')) { $('#helpdlg').classList.remove('on'); } tin.focus(); }
 });
 // ---------------- start ----------------

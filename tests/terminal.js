@@ -92,4 +92,26 @@ ok('nmtui hostname writes /etc/hostname', (RH._.readFile(h, '/etc/hostname') || 
 const u = RH.newMachine(); RH.run(u, 'su - student'); r = RH.nmApply(u, { kind: 'hostname', hostname: 'x' });
 ok('nmtui as non-root is refused', !r.ok && /privileges/i.test(r.msg));
 
+
+// ---------- second host, targets, documentation, packages ----------
+{
+  const m = RH.newMachine(); const run = (l, ans) => { let r = RH.run(m, l); for (const x of ans || []) r = RH.answer(m, r.pending, x); return r.out.map(o => o.s).join(''); };
+  const c1 = RH.complete(m, 'ssh serv'); ok('complete "ssh serv" offers serverb', c1.display.includes('serverb'));
+  ok('ssh to serverb asks to confirm the host key first', /authenticity of host 'serverb/.test(run('ssh student@serverb')));
+  RH.hardReset(m, false);
+  run('ssh -o StrictHostKeyChecking=no student@serverb', ['student']);
+  ok('logged in to serverb: prompt, hostname and IP are serverb\'s', /student@serverb/.test(RH.promptOf(m)) && /serverb\.lab/.test(run('hostname')) && /172\.25\.250\.11/.test(run('ip -4 addr')));
+  const ed = RH.run(m, 'vim notes.txt').edit; RH.saveEdit(m, ed, 'on b\n'); ok('vim on serverb saves on serverb', RH._.readFile(m.peers.serverb, '/home/student/notes.txt') === 'on b\n' && !RH._.get(m, '/home/student/notes.txt'));
+  ok('Tab completion follows the ssh session', RH.complete(m, 'cat not').cands.some(x => x.startsWith('notes.txt')));
+  ok('ssh servera from serverb points back to exit', /Type 'exit'/.test(run('ssh servera')));
+  run('exit'); ok('exit returns to servera', /root@localhost/.test(RH.promptOf(m)));
+  run("ssh -o StrictHostKeyChecking=no student@serverb 'echo hi > /tmp/x'", ['student']);
+  ok('ssh host COMMAND runs on serverb', RH._.readFile(m.peers.serverb, '/tmp/x') === 'hi\n' && !RH._.get(m, '/tmp/x'));
+  m.peers.serverb.sh = null; RH.run(m.peers.serverb, 'systemctl stop sshd'); ok('a stopped sshd on serverb refuses connections', /Connection refused/.test(run('ssh student@serverb')));
+  RH.run(m.peers.serverb, 'systemctl start sshd'); RH.run(m.peers.serverb, 'firewall-cmd --remove-service=ssh'); ok('a firewall without ssh blocks serverb', /No route to host/.test(run('ssh student@serverb')));
+  ok('rescue target via isolate', /^$/.test(run('systemctl isolate rescue.target').replace(/\(switched[^\n]*\n/, '')) && run('runlevel') === 'N 1\n' && run('systemctl is-active rescue.target') === 'active\n');
+  ok('man -k lists both crontab sections', /crontab \(1\)[\s\S]*crontab \(5\)/.test(run('man -k crontab')));
+  ok('man 5 passwd opens the file-format page', /^PASSWD\(5\)/.test(run('man 5 passwd')));
+  ok('/usr/share/doc has example files', /sudoers/.test(run('ls /usr/share/doc/sudo/examples')));
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0);
