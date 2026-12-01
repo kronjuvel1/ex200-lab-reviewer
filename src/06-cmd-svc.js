@@ -194,12 +194,12 @@ CMD.systemctl = c => {
     case 'enable': case 'disable': root(); for (const u of units) { const k = u.endsWith('.timer') ? u : unitKey(u); if (!SVC_DESC[k] && !unitFileText(s, k) && !(s.svc[k] && !s.svc[k].static)) { c.err(`Failed to ${sub} unit: Unit file ${disp(u)} does not exist.\n`); code = 1; continue; } if (s.svc[k] && s.svc[k].static) { c.err(`The unit files have no installation config (WantedBy=, RequiredBy=, UpheldBy=,\nAlso=, or Alias= settings in the [Install] section, and DefaultInstance= for\ntemplate units). This means they are not meant to be enabled or disabled using systemctl.\n`); continue; }
         if (unitFileText(s, k) && sub === 'enable' && !iniGet(unitFileText(s, k), 'WantedBy')) { c.err(`The unit files have no installation config (WantedBy=, RequiredBy=, Also=, Alias= settings in the [Install] section). This means they are not meant to be enabled using systemctl.\n`); code = 1; continue; }
         const st = unitState(s, k); if (st.masked) { c.err(`Failed to enable unit: Unit file ${disp(u)} is masked.\n`); code = 1; continue; }
-        if (sub === 'enable' && !st.en) c.err(`Created symlink '/etc/systemd/system/${k.endsWith('.timer') ? 'timers' : 'multi-user'}.target.wants/${disp(u)}' → '${unitFileText(s, k) ? '/etc' : '/usr/lib'}/systemd/system/${disp(u)}'.\n`);
-        if (sub === 'disable' && st.en) c.err(`Removed '/etc/systemd/system/multi-user.target.wants/${disp(u)}'.\n`);
+        if (sub === 'enable' && !st.en) c.out(`Created symlink '/etc/systemd/system/${k.endsWith('.timer') ? 'timers' : 'multi-user'}.target.wants/${disp(u)}' → '${unitFileText(s, k) ? '/etc' : '/usr/lib'}/systemd/system/${disp(u)}'.\n`);
+        if (sub === 'disable' && st.en) c.out(`Removed '/etc/systemd/system/multi-user.target.wants/${disp(u)}'.\n`);
         st.en = sub === 'enable';
         if (o.now) { if (sub === 'enable') { const e = startUnit(s, k, c); if (e) { c.err(e + '\n'); code = 1; } } else { st.act = false; if (k === 'firewalld') s.fw.running = false; } } }
       return code;
-    case 'mask': case 'unmask': root(); for (const u of units) { const st = unitState(s, u.endsWith('.timer') ? u : unitKey(u)); st.masked = sub === 'mask'; if (st.masked) { st.act = false; c.err(`Created symlink '/etc/systemd/system/${disp(u)}' → '/dev/null'.\n`); } else c.err(`Removed '/etc/systemd/system/${disp(u)}'.\n`); } return 0;
+    case 'mask': case 'unmask': root(); for (const u of units) { const st = unitState(s, u.endsWith('.timer') ? u : unitKey(u)); st.masked = sub === 'mask'; if (st.masked) { st.act = false; c.out(`Created symlink '/etc/systemd/system/${disp(u)}' → '/dev/null'.\n`); } else c.out(`Removed '/etc/systemd/system/${disp(u)}'.\n`); } return 0;
     case 'is-active': for (const u of units) { const st = s.svc[u.endsWith('.timer') ? u : unitKey(u)]; const v = st ? (st.act ? 'active' : st.failed ? 'failed' : 'inactive') : 'inactive'; c.line(v); if (v !== 'active') code = 3; } return code;
     case 'is-enabled': for (const u of units) { const st = s.svc[u.endsWith('.timer') ? u : unitKey(u)]; if (!st && !unitFileText(s, u)) { c.err(`Failed to get unit file state for ${disp(u)}: No such file or directory\n`); code = 1; continue; } const v = st && st.masked ? 'masked' : st && st.static ? 'static' : st && st.en ? 'enabled' : 'disabled'; c.line(v); if (v !== 'enabled') code = 1; } return code;
     case 'is-failed': for (const u of units) { const st = s.svc[unitKey(u)]; c.line(st && st.failed ? 'failed' : st && st.act ? 'active' : 'inactive'); } return 0;
@@ -216,7 +216,7 @@ CMD.systemctl = c => {
       }
       return code;
     }
-    case 'set-default': root(); { const t = units[0]; if (!/^(multi-user|graphical|rescue|emergency)\.target$/.test(t || '')) { c.err(`Failed to set default target: Unit file ${t} does not exist.\n`); return 1; } s.defTarget = t; c.err(`Removed '/etc/systemd/system/default.target'.\nCreated symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/${t}'.\n`); return 0; }
+    case 'set-default': root(); { const t = units[0]; if (!/^(multi-user|graphical|rescue|emergency)\.target$/.test(t || '')) { c.err(`Failed to set default target: Unit file ${t} does not exist.\n`); return 1; } s.defTarget = t; c.out(`Removed '/etc/systemd/system/default.target'.\nCreated symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/${t}'.\n`); return 0; }
     case 'get-default': c.line(s.defTarget); return 0;
     case 'isolate': root(); c.line(`(switched to ${units[0]} — the simulator keeps your shell open)`); return 0;
     case 'daemon-reload': root(); s.unitDirty = false; s.fstabDirty = false; return 0;

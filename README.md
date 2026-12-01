@@ -15,7 +15,7 @@ A browser-based practice lab for the **Red Hat Certified System Administrator (E
 - **Coach.** "Why is it failing?" diagnoses common mistakes from the machine state without giving the answer away. Examples: `usermod -G` without `-a`, a firewall rule that is runtime-only, a label set with `chcon` that a relabel would undo, a missing `daemon-reload`, an LV grown without its filesystem.
 - **Spaced repetition and speed.** Solved tasks come back for review on a 0.25 / 1 / 3 / 7 / 16 / 35-day schedule. Each task has a par time, and beating it without hints earns a bonus.
 - **Realistic shell:** pipes, redirection, heredocs, `if` / `for` / `while` / `case`, functions, `$( )`, `$(( ))`, `${var%%…}`, globbing, Tab completion, history, and interactive prompts (`passwd`, `fdisk`, `ssh-keygen`, `at`). `vim` / `crontab -e` / `visudo` open a CodeMirror editor with real **vim keybindings**.
-- **Clean, shadcn/ui-style interface** (zinc palette, Geist type, light and dark). The terminal is a real window: drag its title bar to pop it out, move it anywhere, resize it from the corner, and double-click or press Dock to put it back. Its position is remembered.
+- **Clean, shadcn/ui-style interface** (zinc palette, Geist type, themed scrollbars) with a light / dark / system toggle, task search (Ctrl+K), keyboard shortcuts (Alt+↑/↓ to switch tasks, Alt+C for the coach), and confirmation dialogs for anything that costs XP or wipes a VM. The terminal is a real window: drag its title bar to pop it out, move it anywhere, resize it from the corner, and double-click or press Dock to put it back. Its position is remembered.
 - Runs entirely in the browser as a single HTML file. Progress is saved in `localStorage`.
 
 ## How it works

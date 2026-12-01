@@ -96,7 +96,7 @@ CMD.parted = c => {
     if (cmd === 'unit') { a.shift(); continue; }
     return { e: `Error: Unknown or unsupported command: ${cmd}\n`, code: 1 };
   }
-  s.disks[dev] = d; c.err('Information: You may need to update /etc/fstab.\n');
+  s.disks[dev] = d; c.out('Information: You may need to update /etc/fstab.\n');
   return 0;
 };
 function partedPrint(dev, d) { return `Model: Virtio Block Device (virtblk)\nDisk ${dev}: ${(d.size * 1.048576).toFixed(0)}MB\nSector size (logical/physical): 512B/512B\nPartition Table: ${d.label || 'unknown'}\nDisk Flags: \n\nNumber  Start   End     Size    ${d.label === 'gpt' ? 'File system  Name     Flags' : 'Type     File system  Flags'}\n` + d.parts.slice().sort((a, b) => a.n - b.n).map(p => ` ${p.n}      ${(p.start * 1.048576).toFixed(0) + 'MB'}`.padEnd(16) + `${(p.end * 1.048576).toFixed(0)}MB`.padEnd(8) + `${((p.end - p.start) * 1.048576).toFixed(0)}MB`.padEnd(8) + (d.label === 'gpt' ? `             ${p.name.padEnd(9)}${p.type === 'lvm' ? 'lvm' : p.type === 'swap' ? 'swap' : ''}` : `primary               ${p.type === 'lvm' ? 'lvm' : ''}`)).join('\n') + '\n'; }
