@@ -14,7 +14,9 @@ A browser-based practice lab for the **Red Hat Certified System Administrator (E
 - **Mock exams:** two fixed exams and an endless **random exam** generator (about 21 tasks on one shared server, 150-minute timer, graded after a reboot, pass mark 210/300).
 - **Coach.** "Why is it failing?" diagnoses common mistakes from the machine state without giving the answer away. Examples: `usermod -G` without `-a`, a firewall rule that is runtime-only, a label set with `chcon` that a relabel would undo, a missing `daemon-reload`, an LV grown without its filesystem.
 - **Spaced repetition and speed.** Solved tasks come back for review on a 0.25 / 1 / 3 / 7 / 16 / 35-day schedule. Each task has a par time, and beating it without hints earns a bonus.
-- **Realistic shell:** pipes, redirection, heredocs, `if` / `for` / `while` / `case`, functions, `$( )`, `$(( ))`, `${var%%…}`, globbing, Tab completion, history, and interactive prompts (`passwd`, `fdisk`, `ssh-keygen`, `at`). `vim` / `crontab -e` / `visudo` open a CodeMirror editor with real **vim keybindings**.
+- **Realistic shell:** pipes, redirection, heredocs, `if` / `for` / `while` / `case`, functions, `$( )`, `$(( ))`, `${var%%…}`, globbing, aliases, history, and interactive prompts (`passwd`, `fdisk`, `ssh-keygen`, `at`). `vim` / `crontab -e` / `visudo` open a CodeMirror editor with real **vim keybindings**.
+- **bash-completion style Tab.** Completion knows each command's arguments: `systemctl start <Tab>` lists only stopped units, `nmcli con mod enp1s0 <Tab>` lists properties, `firewall-cmd --add-service=<Tab>` lists services, plus packages, users, groups, SELinux booleans and types, LVs, block devices and time zones. Press Tab twice to list matches in columns, like a real terminal.
+- **`nmtui`.** A keyboard-driven, newt-style NetworkManager TUI for editing connections (IPv4/IPv6 method, addresses, gateway, DNS, autoconnect), activating them, and setting the hostname. `nmtui-edit`, `nmtui-connect` and `nmtui-hostname` also work.
 - **Clean, shadcn/ui-style interface** (zinc palette, Geist type, themed scrollbars) with a light / dark / system toggle, task search (Ctrl+K), keyboard shortcuts (Alt+↑/↓ to switch tasks, Alt+C for the coach), and confirmation dialogs for anything that costs XP or wipes a VM. The terminal is a real window: drag its title bar to pop it out, move it anywhere, resize it from the corner, and double-click or press Dock to put it back. Its position is remembered.
 - Runs entirely in the browser as a single HTML file. Progress is saved in `localStorage`.
 
@@ -26,6 +28,9 @@ src/02-system.js      disks/partitions/LVM, packages & repos, services, boot() a
 src/03-shell.js       tokenizer, word expansion, control flow (if/for/while/case/functions), pipelines
 src/04..08-cmd-*.js   ~200 commands (coreutils, useradd…, dnf/rpm/flatpak, systemctl, firewall-cmd,
                       semanage, fdisk/parted, lvm, mkfs, mount, nmcli, chrony, cron/at, grubby, tuned…)
+src/12-cmd-extra.js   ~150 more: nmtui, sysctl, chattr/lsattr, md5/sha*sum, text tools, job control,
+                      fixfiles, systemd-analyze/run/tmpfiles, loginctl, lvrename/vgrename, hardware info…
+src/13-complete.js    per-command Tab completion
 src/09-api.js         run / answer prompts / save editor buffers / grade(task) incl. reboot simulation
 src/10-rescue.js      GRUB menu, init=/bin/bash and rd.break shells, SELinux relabel on boot
 src/11-coach.js       state-based diagnostics
@@ -43,7 +48,7 @@ npm test              # every task × 12 random variants + 2 fixed and 12 random
 node tests/grade-all.js 40   # heavier: 40 variants per task, 42 exams
 ```
 
-The test suite checks that each task fails on a fresh VM and passes after its reference solution, for every variant. It runs full mock exams on one shared machine, confirms that alternative methods pass (interactive `fdisk`, `crontab -e`, the editor), and confirms that classic mistakes fail (no `-j` on `tar`, `chcon` instead of `semanage fcontext`, swap missing from fstab, a skipped SELinux relabel after a password reset, and so on).
+The test suite checks that each task fails on a fresh VM and passes after its reference solution, for every variant. `tests/terminal.js` covers Tab completion, the extra commands, and configuring the network through `nmtui`. The suite also runs full mock exams on one shared machine, confirms that alternative methods pass (interactive `fdisk`, `crontab -e`, the editor), and confirms that classic mistakes fail (no `-j` on `tar`, `chcon` instead of `semanage fcontext`, swap missing from fstab, a skipped SELinux relabel after a password reset, and so on).
 
 ## Build and run
 

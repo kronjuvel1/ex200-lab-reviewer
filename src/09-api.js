@@ -5,6 +5,7 @@ function finishRun(s, io, r) {
   const res = { out: io.out, code: r ? r.code || 0 : 0 };
   if (r && r.ask) res.pending = { ask: r.ask, k: r.k };
   if (r && r.edit) res.edit = r.edit;
+  if (r && r.tui) res.tui = r.tui;
   if (r && r.clear) res.clear = true;
   if (r && r.rebooted) res.rebooted = true;
   res.prompt = promptOf(s); return res;
@@ -85,16 +86,6 @@ function grade(s, task) {
 }
 function serialize(s) { return JSON.stringify(s); }
 function deserialize(t) { const s = JSON.parse(t); return s && s.v === 3 ? s : null; }
-function complete(s, line) {
-  const m = line.match(/(\S*)$/); const word = m[1]; const before = line.slice(0, line.length - word.length);
-  const first = !before.trim() || /(\||&&|;|\bsudo)\s*$/.test(before);
-  let cands = [];
-  if (first && !word.includes('/')) cands = Object.keys(CMD).concat(Object.keys(ALIASES).filter(k => !/\s/.test(k))).filter(k => k.startsWith(word) && !k.startsWith('__') && !/_mk|_set/.test(k)).map(k => k + ' ');
-  else { const env = s.sh; const exp = word.replace(/^~(?=\/|$)/, env.home); const dpart = exp.includes('/') ? exp.slice(0, exp.lastIndexOf('/') + 1) : ''; const base = exp.slice(dpart.length); const dir = abs(env, dpart || '.'); const n = get(s, dir) || devNode(s, dir); if (n && n.t === 'd') cands = children(s, real(s, dir) || dir).filter(k => k.startsWith(base) && (base[0] === '.' || k[0] !== '.')).map(k => { const full = jp(real(s, dir) || dir, k); const cn = get(s, full) || devNode(s, full); return (word.startsWith('~') ? word.slice(0, word.length - base.length) : dpart) + k + (cn && cn.t === 'd' ? '/' : ' '); }); }
-  cands = [...new Set(cands)].sort();
-  let common = cands[0] || ''; for (const c of cands) { let i = 0; while (i < common.length && c[i] === common[i]) i++; common = common.slice(0, i); }
-  return { before, word, cands, common };
-}
 function hardReset(s, toGrub) {
   const io = { out: [{ t: 'o', s: '\n[Power cycle: the VM console reset button was pressed]\n' }], heredocs: [] };
   s.rescue = null;

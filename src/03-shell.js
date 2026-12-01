@@ -278,7 +278,7 @@ function execNodes(s, env, nodes, io) {
   let r = { code: 0 };
   for (const nd of nodes) {
     r = execNode(s, env, nd, io);
-    if (r.ask || r.edit || r.clear) { if (!io.interactive || nodes.length > 1) { if (r.ask || r.edit) { io.out.push({ t: 'e', s: '(interactive prompt skipped — not available inside scripts or multi-command lines; use non-interactive options)\n' }); r = { code: 1 }; continue; } } return r; }
+    if (r.ask || r.edit || r.clear || r.tui) { if (!io.interactive || nodes.length > 1) { if (r.ask || r.edit || r.tui) { io.out.push({ t: 'e', s: '(interactive prompt skipped — not available inside scripts or multi-command lines; use non-interactive options)\n' }); r = { code: 1 }; continue; } } return r; }
   }
   return r;
 }
@@ -329,7 +329,7 @@ function execChain(s, env, text, here, io, firstIn) {
     last = runPipeline(s, env, ch.pipe, io, firstIn); firstIn = undefined;
     env.last = last.code;
     if (ch.bg) io.out.push({ t: 'o', s: `[1] ${2000 + Math.floor(Math.random() * 3000)}\n` });
-    if (last.ask || last.edit || last.clear || last.brk) return last;
+    if (last.ask || last.edit || last.clear || last.tui || last.brk) return last;
   }
   return last;
 }
@@ -359,7 +359,7 @@ function runPipeline(s, env, pipe, io, firstIn) {
     } catch (e) { if (e instanceof ShErr) { io.out.push({ t: 'e', s: 'bash: ' + e.message + '\n' }); return { code: 1 }; } throw e; }
     if (!argv.length) { for (const a of assigns) { const q = a.indexOf('='); env.vars[a.slice(0, q)] = a.slice(q + 1); } res = { code: 0 }; stdin = ''; continue; }
     res = runCmd(s, env, argv, inp, io);
-    if (res.ask || res.edit || res.clear) { if (pipe.length === 1 && !outT) return res; res = Object.assign({}, res, { ask: null, edit: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
+    if (res.ask || res.edit || res.clear || res.tui) { if (pipe.length === 1 && !outT) return res; res = Object.assign({}, res, { ask: null, edit: null, tui: null, k: null }); res.e = (res.e || '') + '(interactive command cannot be used in a pipeline in this simulator)\n'; res.code = 1; }
     let o = res.o || '', e = res.e || '';
     if (toErr) { e += o; o = ''; }
     if (merge && !errT) { o = o + e; e = ''; }
@@ -387,14 +387,15 @@ function runCmd(s, env, argv, stdin, io) {
     try { code = execNodes(s, env, env.funcs[name], sub).code; } catch (x) { if (x instanceof RetSig) code = x.code; else { env.args = sv; throw x; } } finally { env.args = sv; env.stdin = svIn; }
     return { o: sub.out.filter(x => x.t === 'o').map(x => x.s).join(''), e: sub.out.filter(x => x.t === 'e').map(x => x.s).join(''), code };
   }
-  if (ALIASES[name]) { const a = ALIASES[name]; name = a[0]; args = a.slice(1).concat(args); }
+  if (env.aliases && env.aliases[name] != null && !env.inAlias) { const t = tokenize(env.aliases[name]).filter(w => w.w != null).map(w => w.w.replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1')); env.inAlias = true; try { return runCmd(s, env, t.concat(args), stdin, io); } finally { env.inAlias = false; } }
+  if (ALIASES[name] && !(env.unalias && env.unalias.includes(name))) { const a = ALIASES[name]; name = a[0]; args = a.slice(1).concat(args); }
   s.clock += 3;
   if (name.includes('/')) return runScriptPath(s, env, abs(env, name), args, stdin, io, name);
   const fn = CMD[name];
   if (!fn) {
     for (const d of ['/usr/local/bin', '/usr/local/sbin', '/root/bin']) { const p = d + '/' + name; const n = get(s, p); if (n && n.t === 'f' && !/^\x7fELF/.test(n.c || '')) return runScriptPath(s, env, p, args, stdin, io, name); }
     if (env.user !== 'root') for (const d of [env.home + '/bin', env.home + '/.local/bin']) { const p = d + '/' + name; const n = get(s, p); if (n && n.t === 'f') return runScriptPath(s, env, p, args, stdin, io, name); }
-    const known = { gcc: 'gcc', make: 'make', python: 'python3', docker: 'podman-docker', podman: 'podman', ifconfig: 'net-tools', netstat: 'net-tools', ifup: 'NetworkManager (use nmcli con up)', nmtui: 'NetworkManager-tui', 'system-config-firewall': '(removed; use firewall-cmd)' };
+    const known = { gcc: 'gcc', make: 'make', python: 'python3', docker: 'podman-docker', podman: 'podman', ifconfig: 'net-tools', netstat: 'net-tools', ifup: 'NetworkManager (use nmcli con up)', 'system-config-firewall': '(removed; use firewall-cmd)' };
     return { e: `bash: ${name}: command not found\n` + (known[name] ? `(hint: ${name === 'ifconfig' || name === 'netstat' ? `use 'ip addr' / 'ss -tlnp' on RHEL 10` : 'not part of this lab'})\n` : ''), code: 127 };
   }
   const pk = CMD_PKG[name]; if (pk && !pkgInstalled(s, pk)) return { e: `bash: ${name}: command not found\n`, code: 127 };

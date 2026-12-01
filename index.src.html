@@ -24,7 +24,8 @@
       <label class="picker"><select id="picker" class="btn" aria-label="Choose task"></select></label>
       <button id="b-reboot" title="Reboot the VM (tests persistence)">Reboot</button><button id="b-grub" title="Power-cycle and stop at the GRUB menu">GRUB…</button><button id="b-reset" title="Throw away this VM and start fresh">Reset VM</button><button id="b-dock" title="Pop the terminal out into a movable window">Pop out</button></div>
     <div class="term" id="term"><div class="tout" id="tout"></div><div class="tin-row"><span class="pr" id="pr"></span><input class="tin" id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command input"></div></div>
-    <div class="tfoot"><span><kbd>Tab</kbd> complete</span><span><kbd>↑</kbd><kbd>↓</kbd> history</span><span><kbd>Ctrl</kbd>+<kbd>C</kbd> cancel</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd> clear</span><span>vim/nano open an editor · <code>help</code> lists commands</span><span class="draghint">drag the title bar to move</span></div>
+    <div class="nmtui" id="nmtui" role="dialog" aria-label="NetworkManager TUI" hidden></div>
+    <div class="tfoot"><span><kbd>Tab</kbd> complete (twice to list)</span><span><kbd>↑</kbd><kbd>↓</kbd> history</span><span><kbd>Ctrl</kbd>+<kbd>C</kbd> cancel</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd> clear</span><span>vim/nano open an editor · <code>help</code> lists commands</span><span class="draghint">drag the title bar to move</span></div>
   </div></section>
   <section class="sheet" id="sheet" aria-live="polite"></section>
 </main>
@@ -37,7 +38,7 @@
 <div class="modal" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t"><div class="dialog"><h3 id="dlg-t"></h3><p id="dlg-d"></p><div class="dlg-actions"><button class="btn" id="dlg-no">Cancel</button><button class="btn pri" id="dlg-ok">Continue</button></div></div></div>
 <div class="modal" id="helpdlg" role="dialog" aria-modal="true" aria-labelledby="help-t"><div class="dialog wide"><div class="dlg-head"><h3 id="help-t">Shortcuts &amp; how it works</h3><button class="iconbtn" id="help-x" aria-label="Close"></button></div>
 <div class="helpgrid">
-<div><h4>Terminal</h4><dl class="keys"><dt><kbd>Tab</kbd></dt><dd>Complete commands and paths</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Command history</dd><dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Cancel the line or prompt</dd><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>Clear the screen</dd><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Exit a su/ssh shell, end at&gt; input</dd></dl></div>
+<div><h4>Terminal</h4><dl class="keys"><dt><kbd>Tab</kbd></dt><dd>Complete commands, options, units, users, packages and paths — press twice to list every match</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Command history</dd><dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Cancel the line or prompt</dd><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>Clear the screen</dd><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Exit a su/ssh shell, end at&gt; input</dd></dl></div>
 <div><h4>App</h4><dl class="keys"><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Search tasks</dd><dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next task</dd><dt><kbd>Alt</kbd> <kbd>C</kbd></dt><dd>Run the coach</dd><dt><kbd>Esc</kbd></dt><dd>Back to the terminal</dd><dt>Drag title bar</dt><dd>Pop the terminal out; double-click to dock</dd></dl></div>
 <div class="full"><h4>Grading</h4><p class="small">The grader inspects the machine, not your commands — any valid method passes. “now” is the live VM; “boot” is the same VM after a simulated reboot (fstab, enabled units, permanent firewall, SELinux config…). Editors (<code>vim</code>, <code>crontab -e</code>, <code>visudo</code>) open a real vim. The VM is simulated in your browser; nothing leaves your device.</p></div>
 </div></div></div>
@@ -101,6 +102,7 @@ function handle(res) {
   if (res.pending) { pending = res.pending; setPrompt(pending.ask.q.split('\n').pop(), pending.ask.secret); const head = pending.ask.q.split('\n').slice(0, -1).join('\n'); if (head) print(head + '\n'); }
   else { pending = null; setPrompt(res.prompt || RH.promptOf(M())); }
   if (res.edit) openEditor(res.edit);
+  if (res.tui) openTui(res.tui);
   updHost(); afterCommand();
 }
 function submitLine(val) {
@@ -114,9 +116,11 @@ function submitLine(val) {
   hi = -1; handle(RH.run(s, full));
 }
 tin.addEventListener('keydown', e => {
+  if (moreAsk) { e.preventDefault(); const r = moreAsk; moreAsk = null; if (/^[yY ]$/.test(e.key)) listCands(r, true); else print('\n'); return; }
+  if (e.key !== 'Tab' && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) tabLine = null;
   if (mode === 'exam' && (!exam || exam.submitted) && e.key === 'Enter') { e.preventDefault(); tin.value = ''; print(exam && exam.submitted ? '# The exam is over — retake it or go back to practice.\n' : '# Press “Start exam” first.\n', 'sys'); return; }
   if (e.key === 'Enter') { e.preventDefault(); const v = tin.value; tin.value = ''; submitLine(v); return; }
-  if (e.key === 'Tab') { e.preventDefault(); if (pending || M().rescue) return; const r = RH.complete(M(), tin.value); if (!r.cands.length) return; if (r.cands.length === 1) tin.value = r.before + r.cands[0]; else if (r.common.length > r.word.length) tin.value = r.before + r.common; else { print(pr.textContent + tin.value + '\n', 'p'); print(r.cands.map(c => c.trim().split('/').filter(Boolean).pop() + (c.endsWith('/') ? '/' : '')).join('  ') + '\n', 'dim'); } return; }
+  if (e.key === 'Tab') { e.preventDefault(); if (pending || M().rescue) return; tabComplete(); return; }
   if (e.key === 'ArrowUp' && !pending) { e.preventDefault(); if (!hist.length) return; if (hi === -1) { draft = tin.value; hi = hist.length; } hi = Math.max(0, hi - 1); tin.value = hist[hi]; return; }
   if (e.key === 'ArrowDown' && !pending) { e.preventDefault(); if (hi === -1) return; hi++; if (hi >= hist.length) { hi = -1; tin.value = draft; } else tin.value = hist[hi]; return; }
   if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { if (tin.selectionStart !== tin.selectionEnd) return; e.preventDefault(); print((buf.length ? '> ' : pr.textContent) + tin.value + '^C\n', 'p'); tin.value = ''; pending = null; buf = []; setPrompt(RH.promptOf(M())); return; }
@@ -135,6 +139,132 @@ $('#b-reset').onclick = () => {
   tout.innerHTML = ''; banner(); setPrompt(RH.promptOf(M())); updHost(); afterCommand(); tin.focus();
 };
 function confirmBtn(b, q) { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; return true; } b.dataset.label = b.textContent; b.dataset.armed = 1; b.textContent = q; setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; } }, 3500); return false; }
+
+// ---------------- tab completion (bash-style) ----------------
+let tabLine = null, moreAsk = null;
+function bell() { const w = $('#termwrap'); w.classList.remove('bell'); void w.offsetWidth; w.classList.add('bell'); }
+function termCols() { const m = document.createElement('span'); m.textContent = 'MMMMMMMMMM'; m.style.cssText = 'visibility:hidden;position:absolute;white-space:pre'; tout.appendChild(m); const cw = m.getBoundingClientRect().width / 10 || 8; m.remove(); return Math.max(20, Math.floor((tout.clientWidth - 4) / cw)); }
+function listCands(r, skipEcho) {
+  const items = r.display; const w = Math.max(...items.map(x => x.length)) + 2;
+  const cols = Math.max(1, Math.floor(termCols() / w)); const rows = Math.ceil(items.length / cols); let out = '';
+  for (let i = 0; i < rows; i++) { let line = ''; for (let j = 0; j < cols; j++) { const k = j * rows + i; if (k < items.length) line += items[k].padEnd(w); } out += line.trimEnd() + '\n'; }
+  if (!skipEcho) print(pr.textContent + tin.value + '\n', 'p');
+  print(out); termEl.scrollTop = termEl.scrollHeight;
+}
+function tabComplete() {
+  const pos = tin.selectionStart == null ? tin.value.length : tin.selectionStart; const left = tin.value.slice(0, pos), right = tin.value.slice(pos);
+  const r = RH.complete(M(), left); const again = tabLine === tin.value;
+  const put = v => { tin.value = v + right; tin.setSelectionRange(v.length, v.length); tabLine = tin.value; };
+  if (!r.cands.length) { tabLine = tin.value; bell(); return; }
+  if (r.cands.length === 1) { put(r.before + r.cands[0]); tabLine = null; return; }
+  if (r.common.length > r.word.length) { put(r.before + r.common); return; }
+  tabLine = tin.value;
+  if (!again) { bell(); return; }
+  if (r.cands.length > 100) { print(pr.textContent + tin.value + '\n', 'p'); print(`Display all ${r.cands.length} possibilities? (y or n)\n`); moreAsk = r; termEl.scrollTop = termEl.scrollHeight; return; }
+  listCands(r);
+}
+
+// ---------------- nmtui (newt-style full-screen UI) ----------------
+const NT = { el: $('#nmtui'), page: null, st: null, form: null, popup: null, ret: null };
+const ntEsc = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const NT_METHODS4 = [['auto', 'Automatic'], ['manual', 'Manual'], ['link-local', 'Link-Local'], ['shared', 'Shared'], ['disabled', 'Disabled']];
+const NT_METHODS6 = [['auto', 'Automatic'], ['dhcp', 'Automatic (DHCP-only)'], ['manual', 'Manual'], ['link-local', 'Link-Local'], ['ignore', 'Ignore'], ['disabled', 'Disabled']];
+const ntLabel = (m, six) => ((six ? NT_METHODS6 : NT_METHODS4).find(x => x[0] === m) || [m, m])[1];
+function openTui(t) {
+  NT.st = RH.nmState(M()); NT.popup = null; NT.msg = null; NT.sel = 0; NT.el.hidden = false; tin.blur();
+  const tb = $('#tbar'), tf = document.querySelector('.tfoot'); NT.el.style.top = tb.offsetHeight + 'px'; NT.el.style.bottom = (tf ? tf.offsetHeight : 0) + 'px';
+  NT.direct = t.page !== 'main';
+  if (t.page === 'edit' && t.arg) { const cn = NT.st.cons.find(c => c.name === t.arg); if (!cn) { closeTui(`Could not find connection '${t.arg}'.`); return; } ntEdit(cn); return; }
+  ntGo(t.page === 'main' ? 'main' : t.page);
+}
+function closeTui(errMsg) { NT.el.hidden = true; NT.el.innerHTML = ''; NT.page = null; if (errMsg) print(errMsg + '\n', 'e'); setPrompt(RH.promptOf(M())); updHost(); afterCommand(); tin.focus(); }
+function ntGo(page) { NT.page = page; NT.sel = 0; NT.popup = null; ntRender(); }
+function ntBack() { if (NT.popup) { NT.popup = null; ntRender(); return; } if (NT.msg) { const k = NT.msg.then; NT.msg = null; if (k) k(); else ntRender(); return; } if (NT.page === 'form') { NT.form = null; return NT.direct && NT.formDirect ? closeTui() : ntGo('edit'); } if (NT.page === 'main' || NT.direct) return closeTui(); ntGo('main'); }
+function ntRefresh() { NT.st = RH.nmState(M()); try { afterCommand(); } catch (e) {} }
+function ntBtn(act, label, extra) { return `<button class="nt-btn" data-act="${act}"${extra || ''}>&lt;${ntEsc(label)}&gt;</button>`; }
+function ntWin(title, body, cls) { return `<div class="nt-win ${cls || ''}">${title ? `<div class="nt-title">┤ ${ntEsc(title)} ├</div>` : ''}${body}</div>`; }
+function ntRender() {
+  const st = NT.st; let h = '';
+  if (NT.page === 'main') {
+    h = ntWin('NetworkManager TUI', `<div class="nt-pad"><p>Please select an option</p><div class="nt-menu">${['Edit a connection', 'Activate a connection', 'Set system hostname', 'Radio'].map((x, i) => `<button class="nt-item" data-act="menu" data-i="${i}">${x}</button>`).join('')}<div class="nt-gap"></div><button class="nt-item" data-act="quit">Quit</button></div><div class="nt-row end">${ntBtn('menu-ok', 'OK')}</div></div>`, 'nt-small');
+  } else if (NT.page === 'edit' || NT.page === 'connect') {
+    const edit = NT.page === 'edit'; const cons = st.cons; NT.sel = Math.min(NT.sel, Math.max(0, cons.length - 1));
+    const items = cons.map((c, i) => `<button class="nt-item${i === NT.sel ? ' sel' : ''}" data-act="pick" data-i="${i}">${edit ? '  ' : (c.active ? '* ' : '  ')}${ntEsc(c.name)}</button>`).join('');
+    const cur = cons[NT.sel];
+    h = ntWin('', `<div class="nt-pad nt-split"><div class="nt-list"><div class="nt-hdr">Ethernet</div>${items || '<div class="nt-dim">  (no connections)</div>'}<div class="nt-hdr nt-dim2">Loopback</div><div class="nt-dim">  lo</div></div><div class="nt-side">${edit ? ntBtn('add', 'Add') + ntBtn('edit', 'Edit...') + ntBtn('del', 'Delete') : ntBtn('toggle', cur && cur.active ? 'Deactivate' : 'Activate')}<div class="nt-gap"></div>${ntBtn('back', NT.direct ? 'Quit' : 'Back')}</div></div>`, 'nt-mid');
+  } else if (NT.page === 'hostname') {
+    h = ntWin('Set Hostname', `<div class="nt-pad"><label class="nt-field"><span>Hostname</span><input class="nt-in" id="nt-host" value="${ntEsc(st.hostname)}" spellcheck="false" autocomplete="off"></label><div class="nt-row end">${ntBtn('back', 'Cancel')}${ntBtn('host-ok', 'OK')}</div></div>`, 'nt-small');
+  } else if (NT.page === 'radio') {
+    h = ntWin('', `<div class="nt-pad"><p>Wi-Fi and WWAN radios are not present on this virtual machine.</p><div class="nt-row end">${ntBtn('back', 'OK')}</div></div>`, 'nt-small');
+  } else if (NT.page === 'form') h = ntFormHtml();
+  if (NT.popup) h += `<div class="nt-pop">${ntWin('', `<div class="nt-pad nt-menu">${NT.popup.opts.map(([v, l], i) => `<button class="nt-item${v === NT.popup.cur ? ' sel' : ''}" data-act="popsel" data-i="${i}">${ntEsc(l)}</button>`).join('')}</div>`, 'nt-tiny')}</div>`;
+  if (NT.msg) h += `<div class="nt-pop">${ntWin(NT.msg.title || '', `<div class="nt-pad"><p class="nt-msg">${ntEsc(NT.msg.text)}</p><div class="nt-row ${NT.msg.confirm ? 'end' : 'center'}">${NT.msg.confirm ? ntBtn('msg-no', 'Cancel') + ntBtn('msg-yes', NT.msg.confirm) : ntBtn('msg-ok', 'OK')}</div></div>`, 'nt-small')}</div>`;
+  NT.el.innerHTML = `<div class="nt-screen">${h}</div><div class="nt-help">&lt;Tab&gt;/&lt;Alt-Tab&gt; between elements   |   &lt;Space&gt; selects   |   &lt;Esc&gt; back</div>`;
+  const layer = NT.el.querySelector('.nt-pop:last-of-type') || NT.el.querySelector('.nt-screen');
+  const focus = NT.focusSel ? layer.querySelector(NT.focusSel) : null; NT.focusSel = null;
+  (focus || layer.querySelector('.nt-item.sel') || layer.querySelector('.nt-in, .nt-item, .nt-btn, .nt-chk')).focus();
+}
+function ntFormHtml() {
+  const f = NT.form; const sec = (k, six) => { const x = f[k]; const open = x.open; const list = (field, label) => `${x[field].map((v, i) => `<div class="nt-frow"><span class="nt-lab">${i ? '' : label}</span><input class="nt-in" data-f="${k}.${field}.${i}" value="${ntEsc(v)}" spellcheck="false" autocomplete="off">${ntBtn(`rm:${k}.${field}.${i}`, 'Remove')}</div>`).join('')}<div class="nt-frow"><span class="nt-lab">${x[field].length ? '' : label}</span>${ntBtn(`addrow:${k}.${field}`, 'Add...')}</div>`;
+    return `<div class="nt-sec"><div class="nt-frow"><span class="nt-lab nt-sect">${open ? '╤' : '═'} ${six ? 'IPv6' : 'IPv4'} CONFIGURATION</span><button class="nt-btn" data-act="method:${k}">&lt;${ntEsc(ntLabel(x.method, six))}&gt;</button><span class="nt-fill"></span>${ntBtn(`toggle:${k}`, open ? 'Hide' : 'Show')}</div>${open ? `<div class="nt-body">${list('addresses', 'Addresses')}<div class="nt-frow"><span class="nt-lab">Gateway</span><input class="nt-in" data-f="${k}.gateway" value="${ntEsc(x.gateway)}" spellcheck="false" autocomplete="off"></div>${list('dns', 'DNS servers')}<div class="nt-frow"><span class="nt-lab">Search domains</span>${ntBtn('noop', 'Add...')}</div><div class="nt-frow"><span class="nt-lab">Routing</span><span class="nt-dim">(No custom routes)</span>${ntBtn('noop', 'Edit...')}</div><label class="nt-chk"><input type="checkbox" data-f="${k}.neverdef"> Never use this network for default route</label><label class="nt-chk"><input type="checkbox"> Ignore automatically obtained routes</label><label class="nt-chk"><input type="checkbox"> Ignore automatically obtained DNS parameters</label>${six ? '' : '<label class="nt-chk"><input type="checkbox"> Require IPv4 addressing for this connection</label>'}</div><div class="nt-sect nt-end">└</div>` : ''}</div>`; };
+  return ntWin(f.isNew ? 'New Connection' : 'Edit Connection', `<div class="nt-pad nt-form"><div class="nt-frow"><span class="nt-lab">Profile name</span><input class="nt-in" data-f="name" value="${ntEsc(f.name)}" spellcheck="false" autocomplete="off"></div><div class="nt-frow"><span class="nt-lab">Device</span><input class="nt-in" data-f="dev" value="${ntEsc(f.dev)}" spellcheck="false" autocomplete="off"><span class="nt-dim"> (52:54:00:01:FA:0A)</span></div><div class="nt-frow"><span class="nt-lab nt-sect">═ ETHERNET</span><span class="nt-fill"></span>${ntBtn('noop', 'Show')}</div>${sec('ipv4', false)}${sec('ipv6', true)}<label class="nt-chk"><input type="checkbox" data-f="autoconnect"${f.autoconnect ? ' checked' : ''}> Automatically connect</label><label class="nt-chk"><input type="checkbox" checked> Available to all users</label><div class="nt-row end">${ntBtn('form-cancel', 'Cancel')}${ntBtn('form-ok', 'OK')}</div></div>`, 'nt-big');
+}
+function ntEdit(cn, isNew) {
+  const c = cn || { name: 'Ethernet connection 1', dev: 'enp1s0', autoconnect: true, ipv4: { method: 'auto', addresses: [], gateway: '', dns: [] }, ipv6: { method: 'auto', addresses: [], gateway: '', dns: [] } };
+  NT.form = { orig: isNew ? null : c.name, isNew: !!isNew, name: c.name, dev: c.dev, autoconnect: c.autoconnect, ipv4: Object.assign({ open: c.ipv4.method === 'manual' || c.ipv4.addresses.length > 0 }, JSON.parse(JSON.stringify(c.ipv4))), ipv6: Object.assign({ open: c.ipv6.method === 'manual' || c.ipv6.addresses.length > 0 }, JSON.parse(JSON.stringify(c.ipv6))) };
+  NT.formDirect = NT.direct && NT.page !== 'edit'; NT.page = 'form'; NT.popup = null; ntRender();
+}
+function ntCollect() { const f = NT.form; NT.el.querySelectorAll('[data-f]').forEach(el => { const path = el.dataset.f.split('.'); const v = el.type === 'checkbox' ? el.checked : el.value.trim(); if (path.length === 1) f[path[0]] = v; else if (path.length === 2) f[path[0]][path[1]] = v; else f[path[0]][path[1]][+path[2]] = v; }); }
+function ntMsg(text, then, title) { NT.msg = { text, then, title }; ntRender(); }
+function ntAct(act, el) {
+  const st = NT.st;
+  if (NT.page === 'form' && !/^msg|^popsel/.test(act)) ntCollect();
+  const [a, arg] = act.split(':');
+  switch (a) {
+    case 'menu': { const i = +el.dataset.i; return ntGo(['edit', 'connect', 'hostname', 'radio'][i]); }
+    case 'menu-ok': { const f = NT.el.querySelector('.nt-item:focus') || NT.lastItem; if (f && f.dataset.act === 'quit') return closeTui(); if (f) return ntAct(f.dataset.act, f); return; }
+    case 'quit': return closeTui();
+    case 'back': return ntBack();
+    case 'pick': NT.sel = +el.dataset.i; if (NT.page === 'edit') return ntAct('edit'); return ntAct('toggle');
+    case 'add': NT.direct = false; return ntEdit(null, true);
+    case 'edit': { const c = st.cons[NT.sel]; if (!c) return; return ntEdit(c, false); }
+    case 'del': { const c = st.cons[NT.sel]; if (!c) return; NT.msg = { text: `Are you sure you want to delete the connection '${c.name}'?`, confirm: 'Delete', then: null, yes: () => { const r = RH.nmApply(M(), { kind: 'delete', name: c.name }); ntRefresh(); if (!r.ok) return ntMsg(r.msg); ntRender(); } }; return ntRender(); }
+    case 'toggle': { if (arg) { NT.form[arg].open = !NT.form[arg].open; NT.focusSel = `[data-act="toggle:${arg}"]`; return ntRender(); } const c = st.cons[NT.sel]; if (!c) return; const r = RH.nmApply(M(), { kind: c.active ? 'down' : 'up', name: c.name }); ntRefresh(); if (!r.ok) return ntMsg(r.msg, null, 'Could not activate connection'); NT.focusSel = `.nt-item[data-i="${NT.sel}"]`; return ntRender(); }
+    case 'host-ok': { const v = $('#nt-host').value.trim(); const r = RH.nmApply(M(), { kind: 'hostname', hostname: v }); ntRefresh(); if (!r.ok) return ntMsg(r.msg); return ntMsg(`Set hostname to '${v}'`, () => NT.direct ? closeTui() : ntGo('main')); }
+    case 'method': { const k = arg; NT.popup = { opts: k === 'ipv6' ? NT_METHODS6 : NT_METHODS4, cur: NT.form[k].method, k }; return ntRender(); }
+    case 'popsel': { const p = NT.popup; const v = p.opts[+el.dataset.i][0]; NT.form[p.k].method = v; if (v === 'manual') NT.form[p.k].open = true; NT.popup = null; NT.focusSel = `[data-act="method:${p.k}"]`; return ntRender(); }
+    case 'addrow': { const [k, field] = arg.split('.'); NT.form[k][field].push(''); NT.form[k].open = true; NT.focusSel = `[data-f="${k}.${field}.${NT.form[k][field].length - 1}"]`; return ntRender(); }
+    case 'rm': { const [k, field, i] = arg.split('.'); NT.form[k][field].splice(+i, 1); NT.focusSel = `[data-act="addrow:${k}.${field}"]`; return ntRender(); }
+    case 'form-cancel': return ntBack();
+    case 'form-ok': {
+      const f = NT.form; const clean = x => ({ method: x.method, addresses: x.addresses.map(v => v.trim()).filter(Boolean), gateway: x.gateway.trim(), dns: x.dns.map(v => v.trim()).filter(Boolean) });
+      const op = { kind: f.isNew ? 'add' : 'edit', name: f.orig, newName: f.name.trim(), dev: f.dev.trim() || 'enp1s0', ipv4: clean(f.ipv4), ipv6: clean(f.ipv6), autoconnect: !!f.autoconnect };
+      const r = RH.nmApply(M(), op); ntRefresh();
+      if (!r.ok) return ntMsg(r.msg.replace(/^Error: /, ''), null, 'Unable to save connection');
+      NT.form = null; if (NT.formDirect) return closeTui(); NT.sel = Math.max(0, NT.st.cons.findIndex(c => c.name === op.newName)); return ntGo('edit');
+    }
+    case 'msg-ok': return ntBack();
+    case 'msg-no': NT.msg = null; return ntRender();
+    case 'msg-yes': { const y = NT.msg.yes; NT.msg = null; if (y) y(); return; }
+    case 'noop': return;
+  }
+}
+NT.el.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); if (b.dataset.act === 'pick' && e.detail < 2) { b.focus(); return; } ntAct(b.dataset.act, b); });
+NT.el.addEventListener('focusin', e => { const it = e.target.closest('.nt-item'); if (!it) return; NT.lastItem = it; if (it.dataset.act === 'pick' && (NT.page === 'edit' || NT.page === 'connect')) { NT.sel = +it.dataset.i; NT.el.querySelectorAll('.nt-item.sel').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); const tg = NT.el.querySelector('[data-act="toggle"]'); const c = NT.st.cons[NT.sel]; if (tg && c) tg.textContent = `<${c.active ? 'Deactivate' : 'Activate'}>`; } });
+NT.el.addEventListener('keydown', e => {
+  e.stopPropagation();
+  const layer = NT.el.querySelector('.nt-pop:last-of-type') || NT.el.querySelector('.nt-screen'); if (!layer) return;
+  const els = [...layer.querySelectorAll('.nt-in, .nt-item, .nt-btn, .nt-chk input')]; const i = els.indexOf(document.activeElement);
+  const move = d => { e.preventDefault(); const n = els[(i + d + els.length) % els.length]; if (n) n.focus(); };
+  if (e.key === 'Escape') { e.preventDefault(); return ntBack(); }
+  if (e.key === 'Tab') { e.preventDefault(); return move(e.shiftKey ? -1 : 1); }
+  if (e.key === 'ArrowDown') return move(1);
+  if (e.key === 'ArrowUp') return move(-1);
+  const t = e.target;
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !t.classList.contains('nt-in')) return move(e.key === 'ArrowRight' ? 1 : -1);
+  if (e.key === 'Enter' && t.classList.contains('nt-in')) { e.preventDefault(); if (NT.page === 'hostname') return ntAct('host-ok'); return move(1); }
+  if ((e.key === 'Enter' || e.key === ' ') && t.dataset && t.dataset.act) { e.preventDefault(); ntAct(t.dataset.act, t); }
+});
 
 // ---------------- editor (CodeMirror + vim, textarea fallback) ----------------
 let edit = null, cm = null; const modal = $('#modal'), edMsg = $('#ed-msg'), edStat = $('#ed-stat'), edVim = $('#ed-vim');
@@ -391,6 +521,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 
 // ---------------- global shortcuts ----------------
 document.addEventListener('keydown', e => {
+  if (!$('#nmtui').hidden) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); if (mode !== 'practice') return; const s = $('#tsearch'); if (s && getComputedStyle($('#rail')).display !== 'none') { s.focus(); s.select(); } else $('#picker').focus(); return; }
   if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); nextTask(e.key === 'ArrowDown' ? 1 : -1); return; }

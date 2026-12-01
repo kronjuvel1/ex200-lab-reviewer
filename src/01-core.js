@@ -100,6 +100,7 @@ function writeFile(s, env, p, content, append) {
   if (!n) n = create(s, env, rp, 'f');
   else {
     if (n.t === 'd') throw err(`${p}: Is a directory`);
+    if (n.attr && (n.attr.includes('i') || (n.attr.includes('a') && !append))) throw err(`${p}: Operation not permitted`);
     if (env && env.user !== 'root' && !canAccess(s, env.user, n, 'w')) throw err(`${p}: Permission denied`);
   }
   n.c = append ? (n.c || '') + content : content; delete n.sz; n.mt = s.clock; onWrite(s, rp);
