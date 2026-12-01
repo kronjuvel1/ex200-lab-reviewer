@@ -71,7 +71,7 @@ CMD.chage = c => {
   if (v(['d', 'lastday']) != null) { const d = v(['d', 'lastday']); U.lastchg = /^\d+$/.test(d) ? +d : Math.floor(Date.parse(d) / 86400000); }
 };
 CMD.getent = c => { const [db, key] = c.a; let t = db === 'passwd' ? passwdText(c.s) : db === 'group' ? groupText(c.s) : db === 'shadow' ? shadowText(c.s) : null; if (db === 'hosts') { const r = resolveHost(c.s, key); if (!r) return 2; return c.line(`${r.padEnd(15)} ${key}`); } if (t == null) throw err(`Unknown database: ${db}`); const l = linesOf(t).filter(x => !key || x.split(':')[0] === key); if (!l.length) return 2; c.out(l.join('\n') + '\n'); };
-CMD.who = c => c.line(`root     pts/0        2026-12-02 09:00 (172.25.250.9)`); CMD.w = c => { c.line(' 09:12:01 up 12 min,  1 user,  load average: 0.00, 0.02, 0.01'); c.line('USER     TTY        LOGIN@   IDLE   JCPU   PCPU  WHAT'); c.line('root     pts/0     09:00    0.00s  0.04s  0.00s w'); };
+CMD.who = c => { if (c.a.includes('-r')) return c.line(`         run-level ${RUNLEVEL[c.s.curTarget || c.s.defTarget] || '?'}  2026-12-02 08:59`); c.line(`root     pts/0        2026-12-02 09:00 (172.25.250.9)`); }; CMD.w = c => { c.line(' 09:12:01 up 12 min,  1 user,  load average: 0.00, 0.02, 0.01'); c.line('USER     TTY        LOGIN@   IDLE   JCPU   PCPU  WHAT'); c.line('root     pts/0     09:00    0.00s  0.04s  0.00s w'); };
 CMD.last = c => { c.line('root     pts/0        172.25.250.9     Wed Dec  2 09:00   still logged in'); c.line('reboot   system boot  ' + KVER + ' Wed Dec  2 08:59   still running'); };
 CMD.lastlog = CMD.last;
 function loginAs(c, user, login, banner) {
@@ -134,7 +134,7 @@ CMD.visudo = c => {
   return { edit: { path: f, content: tryRead(c.s, f) || '', kind: 'sudoers' } };
 };
 // ---------- SSH ----------
-function isLocalHost(s, h) { const hs = ['localhost', '127.0.0.1', '::1', curHostname(s), shortHost(s), ...activeIPs(s)]; return hs.includes(h); }
+function isLocalHost(s, h) { const hs = ['localhost', '127.0.0.1', '::1', curHostname(s), shortHost(s), ...activeIPs(s)]; if (hs.includes(h)) return true; const ip = resolveHost(s, h); return !!ip && (/^127\./.test(ip) || activeIPs(s).includes(ip)); }
 CMD['ssh-keygen'] = c => {
   const { o } = getopt(c.a, 't:b:N:f:C:qyl', {}); const type = (o.t || 'ed25519').toLowerCase(); if (!['rsa', 'ed25519', 'ecdsa'].includes(type)) throw err(`unknown key type ${o.t}`);
   const home = c.env.home; const def = `${home}/.ssh/id_${type}`;

@@ -14,8 +14,9 @@ function grubAsk(s) {
 function bootBanner(s) { return `${OSNAME} 10.0 (Coughlan)\nKernel ${KVER} on x86_64\n\n`; }
 function normalBoot(s, oneTimeArgs) {
   const errs = boot(s);
-  if (oneTimeArgs) s.cmdline = 'BOOT_IMAGE=(hd0,gpt2)/vmlinuz-' + KVER + ' root=/dev/mapper/rhel-root ' + oneTimeArgs;
-  let out = `\n[  OK  ] Started systemd-journald.service.\n[  OK  ] Reached target ${s.defTarget}.\n\n` + bootBanner(s);
+  if (oneTimeArgs) { s.cmdline = 'BOOT_IMAGE=(hd0,gpt2)/vmlinuz-' + KVER + ' root=/dev/mapper/rhel-root ' + oneTimeArgs; const w = oneTimeArgs.split(/\s+/); const u = (w.find(a => a.startsWith('systemd.unit=')) || '').slice(13); if (/^(multi-user|graphical|rescue|emergency)\.target$/.test(u)) s.curTarget = u; else if (w.some(a => a === 'emergency' || a === '-b')) s.curTarget = 'emergency.target'; else if (w.some(a => a === 'single' || a === 's' || a === 'S' || a === '1' || a === 'rescue')) s.curTarget = 'rescue.target'; else if (w.includes('3')) s.curTarget = 'multi-user.target'; else if (w.includes('5')) s.curTarget = 'graphical.target'; }
+  const tgt = s.curTarget || s.defTarget;
+  let out = `\n[  OK  ] Started systemd-journald.service.\n[  OK  ] Reached target ${tgt}.\n\n` + bootBanner(s);
   if (errs.length) out += errs.map(e => `[FAILED] ${e}`).join('\n') + '\nYou are in emergency mode. (SIMULATOR: fix the problem, then reboot again.)\n';
   out += `${curHostname(s)} login: ${s.sh.user} (auto-login)\n`;
   if (s.shadowBad && s.se.mode === 'enforcing') out += `\n(warning: /etc/shadow carries the wrong SELinux label — password logins will fail until it is relabeled)\n`;

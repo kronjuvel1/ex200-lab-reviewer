@@ -94,7 +94,7 @@ function banner() {
 }
 function restoreTerm() { pending = null; buf = []; RH.promptOf(M()); const a = mode === 'practice' ? attempt(cur) : null; if (a && a.log) tout.innerHTML = a.log; else { tout.innerHTML = ''; banner(); } setPrompt(RH.promptOf(M())); updHost(); }
 function saveLog() { if (mode === 'practice' && att[cur]) att[cur].log = tout.innerHTML; }
-function updHost() { const s = M(); let h = 'localhost'; try { h = (RH._.readFile(s, '/etc/hostname') || 'localhost').trim() || 'localhost'; } catch (e) {} $('#thost').textContent = s.rescue ? `recovery shell — ${s.rescue.kind}` : `${s.sh ? s.sh.user : 'root'}@${h} — RHEL 10.0`; }
+function updHost() { const s0 = M(); const s = RH.term(s0); let h = 'localhost'; try { h = (RH._.readFile(s, '/etc/hostname') || 'localhost').trim() || 'localhost'; } catch (e) {} $('#thost').textContent = s0.rescue ? `recovery shell — ${s0.rescue.kind}` : `${s.sh ? s.sh.user : 'root'}@${h} — RHEL 10.0${s !== s0 ? ' (over ssh)' : ''}`; $('#termwrap').classList.toggle('remote', s !== s0); }
 function handle(res) {
   if (res.clear) tout.innerHTML = '';
   for (const o of res.out) print(o.s, o.t === 'e' ? 'e' : null);
@@ -130,7 +130,7 @@ tin.addEventListener('keydown', e => {
 });
 termEl.addEventListener('mouseup', () => { if (!window.getSelection().toString()) tin.focus(); });
 const guardExam = () => mode === 'exam' && (!exam || exam.submitted);
-$('#b-reboot').onclick = () => { if (guardExam()) return; tin.value = ''; const s = M(); pending = null; buf = []; if (s.sh && s.sh.user === 'root' && !s.rescue && !s.grubPause) submitLine('reboot'); else { print('\n', ''); handle(RH.hardReset(s, false)); } tin.focus(); };
+$('#b-reboot').onclick = () => { if (guardExam()) return; tin.value = ''; const s = M(); pending = null; buf = []; if (s.sh && s.sh.user === 'root' && !s.rescue && !s.grubPause && RH.term(s) === s) submitLine('reboot'); else { print('\n', ''); handle(RH.hardReset(s, false)); } tin.focus(); };
 $('#b-grub').onclick = () => { if (guardExam()) return; tin.value = ''; pending = null; buf = []; handle(RH.hardReset(M(), true)); tin.focus(); };
 $('#b-reset').onclick = () => {
   if (guardExam()) return;

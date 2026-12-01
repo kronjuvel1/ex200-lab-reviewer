@@ -90,7 +90,7 @@ CMD.parted = c => {
       const fst = words.find(w => /^(xfs|ext[234]|linux-swap|fat(16|32)|btrfs)$/.test(w));
       d.parts.push({ n, start: st, end: en, type: fst === 'linux-swap' ? 'swap' : 'linux', name: d.label === 'gpt' ? (words.find(w => w !== fst) || '') : '' }); continue;
     }
-    if (cmd === 'rm') { const n = +a.shift(); const i = d.parts.findIndex(p => p.n === n); if (i < 0) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (devInUse(s, partDev(dev, n))) return { e: `Error: Partition ${dev}${n} is being used. You must unmount it before you modify it with Parted.\n`, code: 1 }; d.parts.splice(i, 1); delete s.fsys[partDev(dev, n)]; continue; }
+    if (cmd === 'rm') { const n = +a.shift(); const i = d.parts.findIndex(p => p.n === n); if (i < 0) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (devInUse(s, partDev(dev, n))) return { e: `Error: Partition ${dev}${n} is being used. You must unmount it before you modify it with Parted.\n`, code: 1 }; d.parts.splice(i, 1); delete s.fsys[partDev(dev, n)]; delete s.pvs[partDev(dev, n)]; continue; }
     if (cmd === 'set') { const n = +a.shift(), fl = a.shift(), st = a.shift(); const p = d.parts.find(x => x.n === n); if (!p) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (fl === 'lvm') p.type = st === 'on' ? 'lvm' : 'linux'; if (fl === 'swap') p.type = st === 'on' ? 'swap' : 'linux'; continue; }
     if (cmd === 'name') { const n = +a.shift(); const p = d.parts.find(x => x.n === n); if (p) p.name = a.shift(); continue; }
     if (cmd === 'unit') { a.shift(); continue; }

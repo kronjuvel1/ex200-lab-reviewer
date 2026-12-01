@@ -475,6 +475,7 @@ kbd{font:500 11px var(--mono);border:1px solid var(--term-border);background:#18
 .tbar .lights{display:flex;gap:6px}.tbar .lights i{width:11px;height:11px;border-radius:50%;background:#3f3f46}
 .tbar .lights i:nth-child(1){background:#ef4444}.tbar .lights i:nth-child(2){background:#eab308}.tbar .lights i:nth-child(3){background:#22c55e}
 .tbar .host{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+.termwrap.remote .tbar .host{color:#f0b429}
 .tbar .grip{color:#52525b;font-size:13px;letter-spacing:-1px}
 .tbar button{background:transparent;border:1px solid var(--term-border);color:#d4d4d8;border-radius:6px;padding:0 9px;height:26px;font:500 12px var(--sans);cursor:pointer}
 .tbar button:hover{background:#27272a;color:#fff}
@@ -1014,12 +1015,17 @@ const PKGS = {
   nginx: ['AppStream', '1.26.3-1.el10', 'A high performance web server and reverse proxy server'], php: ['AppStream', '8.3.15-1.el10', 'PHP scripting language'], cockpit: ['BaseOS', '334-1.el10', 'Web Console for Linux servers'],
   zip: ['BaseOS', '3.0-43.el10', 'A file compression and packaging utility'], unzip: ['BaseOS', '6.0-66.el10', 'A utility for unpacking zip files'], rsync: ['BaseOS', '3.4.1-2.el10', 'A program for synchronizing files over a network'],
   'stress-ng': ['AppStream', '0.18.06-1.el10', 'Stress test a computer system in various ways'], 'bind-utils': ['AppStream', '9.18.33-2.el10', 'Utilities for querying DNS name servers'], 'nmap-ncat': ['AppStream', '7.92-3.el10', "Nmap's Netcat replacement"],
-  'setools-console': ['AppStream', '4.5.1-3.el10', 'Policy analysis command-line tools for SELinux'], 'setroubleshoot-server': ['AppStream', '3.3.35-1.el10', 'SELinux troubleshoot server'], htop: ['local', '3.3.0-5.el10', 'Interactive process viewer'],
+  'setools-console': ['AppStream', '4.5.1-3.el10', 'Policy analysis command-line tools for SELinux'], 'setroubleshoot-server': ['AppStream', '3.3.35-1.el10', 'SELinux troubleshoot server'], htop: ['local', '3.3.0-5.el10', 'Interactive process viewer'], nmon: ['local', '16p-6.el10', 'Performance monitoring tool for Linux'], 'lab-agent': ['local', '2.4.1-1.el10', 'Monitoring agent for the lab environment'],
 };
 const BASE_PKGS = ['bash', 'coreutils', 'systemd', 'openssh-server', 'openssh-clients', 'chrony', 'firewalld', 'tuned', 'cronie', 'NetworkManager', 'policycoreutils-python-utils', 'policycoreutils', 'lvm2', 'xfsprogs', 'e2fsprogs', 'vim-enhanced', 'nano', 'sudo', 'tar', 'bzip2', 'gzip', 'xz', 'rsyslog', 'audit', 'dnf', 'rpm', 'util-linux', 'parted', 'acl', 'grubby', 'kernel', 'man-db', 'bash-completion', 'iproute'];
 const CMD_PKG = { tree: 'tree', flatpak: 'flatpak', 'mkfs.vfat': 'dosfstools', 'mkfs.fat': 'dosfstools', mkdosfs: 'dosfstools', fatlabel: 'dosfstools', showmount: 'nfs-utils', at: 'at', atq: 'at', atrm: 'at', batch: 'at', git: 'git', wget: 'wget', tmux: 'tmux', htop: 'htop', 'stress-ng': 'stress-ng', dig: 'bind-utils', host: 'bind-utils', nslookup: 'bind-utils', nc: 'nmap-ncat', zip: 'zip', unzip: 'unzip', rsync: 'rsync', sealert: 'setroubleshoot-server', sesearch: 'setools-console', semanage: 'policycoreutils-python-utils' };
 const PKG_SVC = { httpd: ['httpd'], autofs: ['autofs'], 'nfs-utils': ['nfs-server'], at: ['atd'], vsftpd: ['vsftpd'], 'mariadb-server': ['mariadb'], nginx: ['nginx'], cockpit: ['cockpit.socket'] };
 function pkgInstalled(s, n) { return s.pkgs.includes(n); }
+// Installed version: s.pkgVer holds packages that are older than the repositories offer.
+function pkgVer(s, n) { return (s.pkgVer && s.pkgVer[n]) || (PKGS[n] ? PKGS[n][1] : '1.0-1.el10'); }
+function pkgOutdated(s, n) { return !!(s.pkgVer && s.pkgVer[n] && PKGS[n] && s.pkgVer[n] !== PKGS[n][1]); }
+// RPM files published on web servers in the lab network (dnf install URL / rpm -ivh URL).
+const REMOTE_RPMS = { 'http://materials.example.com/rpms/nmon-16p-6.el10.x86_64.rpm': 'nmon', 'http://materials.example.com/rpms/lab-agent-2.4.1-1.el10.x86_64.rpm': 'lab-agent', 'http://content.example.com/rhel10.0/x86_64/extras/nmon-16p-6.el10.x86_64.rpm': 'nmon' };
 function installPkg(s, n) {
   if (pkgInstalled(s, n)) return; s.pkgs.push(n);
   for (const sv of PKG_SVC[n] || []) if (!s.svc[sv]) s.svc[sv] = { en: false, act: false, masked: false };
@@ -1036,7 +1042,7 @@ function installPkg(s, n) {
   if (n === 'vsftpd') { mkdirp(s, R, '/var/ftp/pub'); mkdirp(s, R, '/etc/vsftpd'); writeFile(s, R, '/etc/vsftpd/vsftpd.conf', 'anonymous_enable=NO\nlocal_enable=YES\nwrite_enable=YES\nlisten=NO\nlisten_ipv6=YES\n'); relabel(s, '/var/ftp'); }
   if (n === 'tree') { writeFile(s, R, '/usr/bin/tree', '\x7fELF'); get(s, '/usr/bin/tree').mode = 0o755; }
 }
-function removePkg(s, n) { s.pkgs = s.pkgs.filter(x => x !== n); for (const sv of PKG_SVC[n] || []) delete s.svc[sv]; }
+function removePkg(s, n) { s.pkgs = s.pkgs.filter(x => x !== n); if (s.pkgVer) delete s.pkgVer[n]; for (const sv of PKG_SVC[n] || []) delete s.svc[sv]; }
 const HTTPD_CONF = `#
 # This is the main Apache HTTP server configuration file.
 #
@@ -1209,7 +1215,7 @@ function newMachine() {
   sysU('root', 0, 0, '/root', '/bin/bash', 'Super User'); sysU('bin', 1, 1, '/bin', '/sbin/nologin', 'bin'); sysU('daemon', 2, 2, '/sbin', '/sbin/nologin', 'daemon'); sysU('adm', 3, 4, '/var/adm', '/sbin/nologin', 'adm');
   sysU('nobody', 65534, 65534, '/', '/sbin/nologin', 'Kernel Overflow User'); sysU('sshd', 74, 74, '/usr/share/empty.sshd', '/sbin/nologin', 'Privilege-separated SSH'); sysU('chrony', 992, 992, '/var/lib/chrony', '/sbin/nologin', 'chrony system user');
   s.users.root.pw = phash('redhat');
-  seedFiles(s);
+  seedFiles(s); seedDocs(s);
   addUser(s, 'student', { uid: 1000, gecos: 'Student User', groups: ['wheel'] }); s.users.student.pw = phash('student');
   for (const n of ['sshd', 'chronyd', 'firewalld', 'crond', 'tuned', 'NetworkManager', 'auditd', 'rsyslog']) s.svc[n] = { en: true, act: true, masked: false };
   s.svc['systemd-journald'] = { en: true, act: true, masked: false, static: true };
@@ -1255,7 +1261,7 @@ function seConfigMode(s) { const t = tryRead(s, '/etc/selinux/config') || ''; co
 // ---------- boot ----------
 function boot(s) {
   const errs = [];
-  s.procs = baseProcs().concat((s.procs || []).filter(p => p.keep)); s.hostname.transient = null; s.emergency = false;
+  s.procs = baseProcs().concat((s.procs || []).filter(p => p.keep)); s.hostname.transient = null; s.emergency = false; s.conn = null; s.curTarget = s.defTarget;
   const sm = seConfigMode(s);
   s.se.mode = sm === 'permissive' ? 'permissive' : sm === 'disabled' ? 'disabled' : 'enforcing';
   if (!['enforcing', 'permissive', 'disabled'].includes(sm)) errs.push('SELinux: invalid SELINUX= value in /etc/selinux/config — system falls back to enforcing');
@@ -2406,7 +2412,7 @@ CMD.chage = c => {
   if (v(['d', 'lastday']) != null) { const d = v(['d', 'lastday']); U.lastchg = /^\d+$/.test(d) ? +d : Math.floor(Date.parse(d) / 86400000); }
 };
 CMD.getent = c => { const [db, key] = c.a; let t = db === 'passwd' ? passwdText(c.s) : db === 'group' ? groupText(c.s) : db === 'shadow' ? shadowText(c.s) : null; if (db === 'hosts') { const r = resolveHost(c.s, key); if (!r) return 2; return c.line(`${r.padEnd(15)} ${key}`); } if (t == null) throw err(`Unknown database: ${db}`); const l = linesOf(t).filter(x => !key || x.split(':')[0] === key); if (!l.length) return 2; c.out(l.join('\n') + '\n'); };
-CMD.who = c => c.line(`root     pts/0        2026-12-02 09:00 (172.25.250.9)`); CMD.w = c => { c.line(' 09:12:01 up 12 min,  1 user,  load average: 0.00, 0.02, 0.01'); c.line('USER     TTY        LOGIN@   IDLE   JCPU   PCPU  WHAT'); c.line('root     pts/0     09:00    0.00s  0.04s  0.00s w'); };
+CMD.who = c => { if (c.a.includes('-r')) return c.line(`         run-level ${RUNLEVEL[c.s.curTarget || c.s.defTarget] || '?'}  2026-12-02 08:59`); c.line(`root     pts/0        2026-12-02 09:00 (172.25.250.9)`); }; CMD.w = c => { c.line(' 09:12:01 up 12 min,  1 user,  load average: 0.00, 0.02, 0.01'); c.line('USER     TTY        LOGIN@   IDLE   JCPU   PCPU  WHAT'); c.line('root     pts/0     09:00    0.00s  0.04s  0.00s w'); };
 CMD.last = c => { c.line('root     pts/0        172.25.250.9     Wed Dec  2 09:00   still logged in'); c.line('reboot   system boot  ' + KVER + ' Wed Dec  2 08:59   still running'); };
 CMD.lastlog = CMD.last;
 function loginAs(c, user, login, banner) {
@@ -2469,7 +2475,7 @@ CMD.visudo = c => {
   return { edit: { path: f, content: tryRead(c.s, f) || '', kind: 'sudoers' } };
 };
 // ---------- SSH ----------
-function isLocalHost(s, h) { const hs = ['localhost', '127.0.0.1', '::1', curHostname(s), shortHost(s), ...activeIPs(s)]; return hs.includes(h); }
+function isLocalHost(s, h) { const hs = ['localhost', '127.0.0.1', '::1', curHostname(s), shortHost(s), ...activeIPs(s)]; if (hs.includes(h)) return true; const ip = resolveHost(s, h); return !!ip && (/^127\./.test(ip) || activeIPs(s).includes(ip)); }
 CMD['ssh-keygen'] = c => {
   const { o } = getopt(c.a, 't:b:N:f:C:qyl', {}); const type = (o.t || 'ed25519').toLowerCase(); if (!['rsa', 'ed25519', 'ecdsa'].includes(type)) throw err(`unknown key type ${o.t}`);
   const home = c.env.home; const def = `${home}/.ssh/id_${type}`;
@@ -2580,22 +2586,23 @@ CMD.dnf = c => {
       if (W()) return { e: W(), code: 1 }; if (!args.length) return { e: 'Error: Need to give package names\n', code: 1 };
       const want = []; let e = repoErrs();
       for (let n of args) {
+        if (/^(https?|ftp):\/\//.test(n)) { const host = n.replace(/^\w+:\/\//, '').split('/')[0]; if (!s.nm.active.enp1s0 || !resolveHost(s, host)) { e += `Curl error (6): Couldn't resolve host name for ${n} [Could not resolve host: ${host}]\n`; continue; } const pk = REMOTE_RPMS[n]; if (!pk) { e += `Curl error (22): HTTP response code said error for ${n} [The requested URL returned error: 404]\n`; continue; } if (pkgInstalled(s, pk)) { c.line(`Package ${pk}-${pkgVer(s, pk)}.x86_64 is already installed.`); continue; } want.push({ n: pk, local: true, repo: '@commandline' }); continue; }
         if (n.endsWith('.rpm')) { const p = P(c, n); const f = tryRead(s, p); if (f == null) { e += `Can not load RPM file: ${n}.\nCould not open: ${n}\n`; continue; } const m = f.match(/^RPM:(\S+)/); want.push({ n: m ? m[1] : basename(n).replace(/-\d.*$/, ''), local: true, repo: '@commandline' }); continue; }
         if (n[0] === '@') n = n.slice(1);
         const nm = n.replace(/-\d[\w.]*-[\w.]+$/, '');
-        if (pkgInstalled(s, nm)) { c.line(`Package ${nm}-${PKGS[nm] ? PKGS[nm][1] : ''}.x86_64 is already installed.`); continue; }
+        if (pkgInstalled(s, nm)) { c.line(`Package ${nm}-${pkgVer(s, nm)}.x86_64 is already installed.`); continue; }
         if (!enabled.length) { return { e: e + 'Error: There are no enabled repositories in "/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d".\n', code: 1 }; }
         const r = avail(nm); if (!r) { e += `No match for argument: ${n}\n`; continue; }
         want.push({ n: nm, repo: r.id, gpg: r.gpgok, gpgbad: r.gpgbad });
       }
-      if (want.length === 0) { if (/No match/.test(e)) return { e: e + `Error: Unable to find a match: ${args.filter(x => !pkgInstalled(s, x)).join(' ')}\n`, code: 1 }; if (e) return { e, code: 1 }; c.line('Dependencies resolved.\nNothing to do.\nComplete!'); return 0; }
+      if (want.length === 0) { if (/No match/.test(e)) return { e: e + `Error: Unable to find a match: ${args.filter(x => !pkgInstalled(s, x)).join(' ')}\n`, code: 1 }; if (/Curl error/.test(e)) return { e: e + 'Error: Failed to download packages.\n', code: 1 }; if (e) return { e, code: 1 }; c.line('Dependencies resolved.\nNothing to do.\nComplete!'); return 0; }
       if (/No match/.test(e)) return { e: e + `Error: Unable to find a match: ${args.filter(x => !want.some(w => w.n === x) && !pkgInstalled(s, x)).join(' ')}\n`, code: 1 };
       const table = 'Dependencies resolved.\n' + '='.repeat(78) + '\n Package              Arch       Version                 Repository        Size\n' + '='.repeat(78) + '\nInstalling:\n' + want.map(w => ` ${w.n.padEnd(20)} x86_64     ${(PKGS[w.n] ? PKGS[w.n][1] : '1.0-1.el10').padEnd(23)} ${w.repo.padEnd(17)} ${(Math.random() * 900 + 50).toFixed(0)} k`).join('\n') + `\n\nTransaction Summary\n${'='.repeat(78)}\nInstall  ${want.length} Package${want.length > 1 ? 's' : ''}\n\n`;
       const doit = () => {
         let out = 'Downloading Packages:\n' + want.map(w => `${w.n}-${PKGS[w.n] ? PKGS[w.n][1] : ''}.x86_64.rpm`.padEnd(60) + '1.4 MB/s | 512 kB     00:00').join('\n') + '\n';
         const bad = want.filter(w => !w.local && !w.gpg && !o.nogpgcheck);
         if (bad.length) { const k = bad[0]; if (k.gpgbad) return { o: out, e: `Curl error (37): Couldn't read a file:// file for ${k.gpgbad} [Couldn't open file ${k.gpgbad.replace('file://', '')}]\nThe downloaded packages were saved in cache until the next successful transaction.\nError: GPG check FAILED\n`, code: 1 }; return { o: out, e: `warning: Signature not checked for: ${k.n}\nPublic key for ${k.n}-${PKGS[k.n][1]}.x86_64.rpm is not installed. Failing package is: ${k.n}\n GPG Keys are configured as: \nThe downloaded packages were saved in cache until the next successful transaction.\nYou can remove cached packages by executing 'dnf clean packages'.\nError: GPG check FAILED\n`, code: 1 }; }
-        for (const w of want) { installPkg(s, w.n); }
+        for (const w of want) { installPkg(s, w.n); if (s.pkgVer) delete s.pkgVer[w.n]; }
         out += 'Running transaction check\nTransaction check succeeded.\nRunning transaction\n' + want.map(w => `  Installing       : ${w.n}`).join('\n') + '\n\nInstalled:\n  ' + want.map(w => `${w.n}-${PKGS[w.n] ? PKGS[w.n][1] : ''}.x86_64`).join('  ') + '\n\nComplete!\n';
         return { o: out, code: 0 };
       };
@@ -2617,7 +2624,7 @@ CMD.dnf = c => {
       const pat = args.filter(x => !['installed', 'available', 'all'].includes(x)); const mode = args.find(x => ['installed', 'available'].includes(x)) || (o.installed ? 'installed' : o.available ? 'available' : 'all');
       const re = pat.length ? pat.map(p => globRe(p)) : null; const m = n => !re || re.some(r => r.test(n));
       let out = repoErrs();
-      if (mode !== 'available') { const l = s.pkgs.filter(m).sort(); if (l.length) out += 'Installed Packages\n' + l.map(n => `${(n + '.x86_64').padEnd(40)}${(PKGS[n] ? PKGS[n][1] : '').padEnd(24)}@${PKGS[n] && PKGS[n][0] !== 'local' ? PKGS[n][0] : 'commandline'}`).join('\n') + '\n'; }
+      if (mode !== 'available') { const l = s.pkgs.filter(m).sort(); if (l.length) out += 'Installed Packages\n' + l.map(n => `${(n + '.x86_64').padEnd(40)}${pkgVer(s, n).padEnd(24)}@${PKGS[n] && PKGS[n][0] !== 'local' ? PKGS[n][0] : 'commandline'}`).join('\n') + '\n'; }
       if (mode !== 'installed') { const l = Object.keys(PKGS).filter(n => !pkgInstalled(s, n) && avail(n) && m(n)).sort(); if (l.length) out += 'Available Packages\n' + l.map(n => `${(n + '.x86_64').padEnd(40)}${PKGS[n][1].padEnd(24)}${avail(n).id}`).join('\n') + '\n'; }
       if (!out) return { e: 'Error: No matching Packages to list\n', code: 1 }; c.out(out); return 0;
     }
@@ -2625,7 +2632,27 @@ CMD.dnf = c => {
     case 'info': { for (const n of args) { const p = PKGS[n]; if (!p || (!pkgInstalled(s, n) && !avail(n))) { c.err(`Error: No matching Packages to list\n`); return 1; } c.out(`${pkgInstalled(s, n) ? 'Installed' : 'Available'} Packages\nName         : ${n}\nVersion      : ${p[1].split('-')[0]}\nRelease      : ${p[1].split('-')[1]}\nArchitecture : x86_64\nRepository   : ${pkgInstalled(s, n) ? '@System' : avail(n).id}\nSummary      : ${p[2]}\nLicense      : GPLv2+\n\n`); } return 0; }
     case 'provides': case 'whatprovides': { const q = args[0] || ''; const b = basename(q.replace(/^\*\//, '')); const owner = Object.entries(CMD_PKG).find(([cmd]) => cmd === b); const map = { semanage: 'policycoreutils-python-utils', restorecon: 'policycoreutils', 'mkfs.vfat': 'dosfstools', showmount: 'nfs-utils', 'mount.nfs': 'nfs-utils', flatpak: 'flatpak', at: 'at', sealert: 'setroubleshoot-server', httpd: 'httpd', automount: 'autofs', tree: 'tree', dig: 'bind-utils' }; const pk = map[b] || (owner && owner[1]); if (!pk) return { e: `Error: No matches found. If searching for a file, try specifying the full path or using a wildcard prefix ("*/") at the beginning.\n`, code: 1 }; c.out(`${pk}-${PKGS[pk][1]}.x86_64 : ${PKGS[pk][2]}\nRepo        : ${pkgInstalled(s, pk) ? '@System' : (avail(pk) ? avail(pk).id : PKGS[pk][0])}\nMatched from:\nFilename    : /usr/${b === 'semanage' || b === 'restorecon' ? 's' : ''}bin/${b}\n\n`); return 0; }
     case 'repolist': { let e = repoErrs(); const all = args.includes('all') || args.includes('--all'); const l = repos.filter(r => r.id && (all || r.enabled)); if (!l.length) { c.out(e + 'No repositories available\n'); return 0; } c.out(e + 'repo id'.padEnd(36) + 'repo name' + (all ? ''.padEnd(30) + 'status' : '') + '\n' + l.map(r => r.id.padEnd(36) + r.name + (all ? '  ' + (r.enabled ? 'enabled' : 'disabled') : '')).join('\n') + '\n'); return 0; }
-    case 'update': case 'upgrade': { if (W()) return { e: W(), code: 1 }; let e = repoErrs(); if (!enabled.length) return { e: e + 'Error: There are no enabled repositories in "/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d".\n', code: 1 }; c.out(e + 'Last metadata expiration check: 0:00:12 ago.\nDependencies resolved.\nNothing to do.\nComplete!\n'); return 0; }
+    case 'check-update': case 'check-upgrade': { let e = repoErrs(); if (!enabled.length) return { e: e + 'Error: There are no enabled repositories in "/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d".\n', code: 1 }; const up = s.pkgs.filter(n => pkgOutdated(s, n) && avail(n)).sort(); c.out(e + 'Last metadata expiration check: 0:00:12 ago.\n' + (up.length ? '\n' + up.map(n => `${(n + '.x86_64').padEnd(40)}${PKGS[n][1].padEnd(24)}${avail(n).id}`).join('\n') + '\n' : '')); return up.length ? 100 : 0; }
+    case 'update': case 'upgrade': {
+      if (W()) return { e: W(), code: 1 }; let e = repoErrs(); if (!enabled.length) return { e: e + 'Error: There are no enabled repositories in "/etc/yum.repos.d", "/etc/yum/repos.d", "/etc/distro.repos.d".\n', code: 1 };
+      const names = args.map(n => n.replace(/\.x86_64$|\.noarch$/, ''));
+      for (const n of names) if (!pkgInstalled(s, n) && !PKGS[n]) e += `No match for argument: ${n}\n`; else if (!pkgInstalled(s, n)) e += `Package ${n} available, but not installed.\nNo match for argument: ${n}\n`;
+      const up = (names.length ? names.filter(n => pkgInstalled(s, n)) : s.pkgs.slice()).filter(n => pkgOutdated(s, n) && avail(n)).sort();
+      if (names.length && /No match/.test(e) && !up.length) return { e: e + 'Error: No packages marked for upgrade.\n', code: 1 };
+      if (!up.length) { c.out(e + 'Last metadata expiration check: 0:00:12 ago.\nDependencies resolved.\nNothing to do.\nComplete!\n'); return 0; }
+      const table = 'Last metadata expiration check: 0:00:12 ago.\nDependencies resolved.\n' + '='.repeat(78) + '\n Package              Arch       Version                 Repository        Size\n' + '='.repeat(78) + '\nUpgrading:\n' + up.map(n => ` ${n.padEnd(20)} x86_64     ${PKGS[n][1].padEnd(23)} ${avail(n).id.padEnd(17)} 312 k`).join('\n') + `\n\nTransaction Summary\n${'='.repeat(78)}\nUpgrade  ${up.length} Package${up.length > 1 ? 's' : ''}\n\n`;
+      const doit = () => {
+        const bad = up.map(n => avail(n)).filter(r => !r.gpgok && !o.nogpgcheck);
+        let out = 'Downloading Packages:\n' + up.map(n => `${n}-${PKGS[n][1]}.x86_64.rpm`.padEnd(60) + '1.4 MB/s | 312 kB     00:00').join('\n') + '\n';
+        if (bad.length) return { o: out, e: bad[0].gpgbad ? `Curl error (37): Couldn't read a file:// file for ${bad[0].gpgbad}\nError: GPG check FAILED\n` : 'warning: Signature not checked: the GPG key is not installed\nError: GPG check FAILED\n', code: 1 };
+        for (const n of up) delete s.pkgVer[n];
+        out += 'Running transaction check\nTransaction check succeeded.\nRunning transaction\n' + up.map(n => `  Upgrading        : ${n}-${PKGS[n][1]}.x86_64`).join('\n') + '\n\nUpgraded:\n  ' + up.map(n => `${n}-${PKGS[n][1]}.x86_64`).join('  ') + '\n\nComplete!\n';
+        return { o: out, code: 0 };
+      };
+      c.out(e + table);
+      if (yes) { const r = doit(); return { o: c.o + r.o, e: r.e || '', code: r.code }; }
+      return { o: c.o, ask: { q: 'Is this ok [y/N]: ' }, k: ans => /^y/i.test(ans.trim()) ? doit() : { o: 'Operation aborted.\n', code: 1 } };
+    }
     case 'clean': c.line('25 files removed'); return 0;
     case 'makecache': { let e = repoErrs(); c.out(e + enabled.map(r => `${r.name.padEnd(50)} 12 MB/s | 2.1 MB     00:00`).join('\n') + '\nMetadata cache created.\n'); return e ? 1 : 0; }
     case 'history': c.out('ID     | Command line             | Date and time    | Action(s)      | Altered\n' + '-'.repeat(78) + '\n     1 |                          | 2026-12-01 08:00 | Install        |  412 EE\n'); return 0;
@@ -2644,12 +2671,12 @@ CMD.rpm = c => {
   const { o, rest } = getopt(c.a, 'qaliUvhfeF', { import: 1, nodeps: 0, test: 0 });
   const s = c.s;
   if (o.import) { const k = o.import; if (!GPG_URLS.includes(k) && !(k.startsWith('/') && k === '/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release')) return { e: `error: ${k}: import read failed(2).\n`, code: 1 }; s.gpgImported = true; return 0; }
-  if (o.i || o.U) { if (c.env.user !== 'root') return { e: 'error: can\'t create transaction lock on /var/lib/rpm/.rpm.lock (Permission denied)\n', code: 1 }; for (const f of rest) { const t = tryRead(s, P(c, f)); if (t == null) return { e: `error: open of ${f} failed: No such file or directory\n`, code: 1 }; const m = t.match(/^RPM:(\S+)/); if (!m) return { e: `error: ${f}: not an rpm package (or package manifest)\n`, code: 1 }; if (pkgInstalled(s, m[1])) return { e: `\tpackage ${m[1]}-${PKGS[m[1]][1]}.x86_64 is already installed\n`, code: 1 }; installPkg(s, m[1]); if (o.v) c.out(`Verifying...                          ################################# [100%]\nPreparing...                          ################################# [100%]\nUpdating / installing...\n   1:${m[1]}-${PKGS[m[1]][1]}          ################################# [100%]\n`); } return 0; }
+  if (o.i || o.U) { if (c.env.user !== 'root') return { e: 'error: can\'t create transaction lock on /var/lib/rpm/.rpm.lock (Permission denied)\n', code: 1 }; for (const f of rest) { const url = /^(https?|ftp):\/\//.test(f); const t = url ? (REMOTE_RPMS[f] ? 'RPM:' + REMOTE_RPMS[f] : null) : tryRead(s, P(c, f)); if (t == null) return { e: url ? `curl: (22) The requested URL returned error: 404\nerror: skipping ${f} - transfer failed\n` : `error: open of ${f} failed: No such file or directory\n`, code: 1 }; const m = t.match(/^RPM:(\S+)/); if (!m) return { e: `error: ${f}: not an rpm package (or package manifest)\n`, code: 1 }; if (pkgInstalled(s, m[1])) return { e: `\tpackage ${m[1]}-${PKGS[m[1]][1]}.x86_64 is already installed\n`, code: 1 }; installPkg(s, m[1]); if (o.v) c.out(`Verifying...                          ################################# [100%]\nPreparing...                          ################################# [100%]\nUpdating / installing...\n   1:${m[1]}-${PKGS[m[1]][1]}          ################################# [100%]\n`); } return 0; }
   if (o.e) { for (const n of rest) { if (!pkgInstalled(s, n)) return { e: `error: package ${n} is not installed\n`, code: 1 }; removePkg(s, n); } return 0; }
   if (o.q) {
-    if (o.a) { c.out(s.pkgs.slice().sort().map(n => `${n}-${PKGS[n] ? PKGS[n][1] : '1.0-1.el10'}.x86_64`).join('\n') + '\n'); return 0; }
+    if (o.a) { c.out(s.pkgs.slice().sort().map(n => `${n}-${pkgVer(s, n)}.x86_64`).join('\n') + '\n'); return 0; }
     if (o.f) { for (const f of rest) { const p = P(c, f); const b = basename(p); const pk = Object.entries(CMD_PKG).find(([cmd]) => cmd === b); if (pk) c.line(`${pk[1]}-${PKGS[pk[1]][1]}.x86_64`); else if (p.startsWith('/etc/httpd') && pkgInstalled(s, 'httpd')) c.line(`httpd-${PKGS.httpd[1]}.x86_64`); else if (get(s, p)) c.line(`file ${p} is not owned by any package`); else c.line(`error: file ${p}: No such file or directory`); } return 0; }
-    let code = 0; for (const n of rest) { if (!pkgInstalled(s, n)) { c.line(`package ${n} is not installed`); code = 1; continue; } if (o.i) c.out(`Name        : ${n}\nVersion     : ${PKGS[n][1].split('-')[0]}\nRelease     : ${PKGS[n][1].split('-')[1]}\nArchitecture: x86_64\nSummary     : ${PKGS[n][2]}\n`); else if (o.l) c.line(n === 'httpd' ? '/etc/httpd/conf/httpd.conf\n/usr/sbin/httpd\n/var/www/html' : `/usr/bin/${n}`); else c.line(`${n}-${PKGS[n][1]}.x86_64`); } return code;
+    let code = 0; for (const n of rest) { if (!pkgInstalled(s, n)) { c.line(`package ${n} is not installed`); code = 1; continue; } if (o.i) c.out(`Name        : ${n}\nVersion     : ${pkgVer(s, n).split('-')[0]}\nRelease     : ${pkgVer(s, n).split('-')[1]}\nArchitecture: x86_64\nSummary     : ${PKGS[n][2]}\n`); else if (o.l) c.line(n === 'httpd' ? '/etc/httpd/conf/httpd.conf\n/usr/sbin/httpd\n/var/www/html' : `/usr/bin/${n}`); else c.line(`${n}-${pkgVer(s, n)}.x86_64`); } return code;
   }
   return { e: 'rpm: no operation specified (try -q, -i, -U, -e or --import)\n', code: 1 };
 };
@@ -2742,7 +2769,7 @@ CMD.systemctl = c => {
         if (o.now) { if (sub === 'enable') { const e = startUnit(s, k, c); if (e) { c.err(e + '\n'); code = 1; } } else { st.act = false; if (k === 'firewalld') s.fw.running = false; } } }
       return code;
     case 'mask': case 'unmask': root(); for (const u of units) { const st = unitState(s, u.endsWith('.timer') ? u : unitKey(u)); st.masked = sub === 'mask'; if (st.masked) { st.act = false; c.out(`Created symlink '/etc/systemd/system/${disp(u)}' → '/dev/null'.\n`); } else c.out(`Removed '/etc/systemd/system/${disp(u)}'.\n`); } return 0;
-    case 'is-active': for (const u of units) { const st = s.svc[u.endsWith('.timer') ? u : unitKey(u)]; const v = st ? (st.act ? 'active' : st.failed ? 'failed' : 'inactive') : 'inactive'; c.line(v); if (v !== 'active') code = 3; } return code;
+    case 'is-active': for (const u of units) { if (/\.target$/.test(u)) { const v = targetActive(s, u) ? 'active' : 'inactive'; c.line(v); if (v !== 'active') code = 3; continue; } const st = s.svc[u.endsWith('.timer') ? u : unitKey(u)]; const v = st ? (st.act ? 'active' : st.failed ? 'failed' : 'inactive') : 'inactive'; c.line(v); if (v !== 'active') code = 3; } return code;
     case 'is-enabled': for (const u of units) { const st = s.svc[u.endsWith('.timer') ? u : unitKey(u)]; if (!st && !unitFileText(s, u)) { c.err(`Failed to get unit file state for ${disp(u)}: No such file or directory\n`); code = 1; continue; } const v = st && st.masked ? 'masked' : st && st.static ? 'static' : st && st.en ? 'enabled' : 'disabled'; c.line(v); if (v !== 'enabled') code = 1; } return code;
     case 'is-failed': for (const u of units) { const st = s.svc[unitKey(u)]; c.line(st && st.failed ? 'failed' : st && st.act ? 'active' : 'inactive'); } return 0;
     case 'status': {
@@ -2760,9 +2787,11 @@ CMD.systemctl = c => {
     }
     case 'set-default': root(); { const t = units[0]; if (!/^(multi-user|graphical|rescue|emergency)\.target$/.test(t || '')) { c.err(`Failed to set default target: Unit file ${t} does not exist.\n`); return 1; } s.defTarget = t; c.out(`Removed '/etc/systemd/system/default.target'.\nCreated symlink '/etc/systemd/system/default.target' → '/usr/lib/systemd/system/${t}'.\n`); return 0; }
     case 'get-default': c.line(s.defTarget); return 0;
-    case 'isolate': root(); c.line(`(switched to ${units[0]} — the simulator keeps your shell open)`); return 0;
+    case 'default': root(); s.curTarget = s.defTarget; return 0;
+    case 'rescue': case 'emergency': root(); s.curTarget = sub + '.target'; c.line(`(switched to ${sub}.target — the simulator keeps your shell open)`); return 0;
+    case 'isolate': { root(); let t = units[0] || ''; if (t && !t.includes('.')) t += '.target'; if (t === 'default.target') t = s.defTarget; if (!/^(multi-user|graphical|rescue|emergency)\.target$/.test(t)) { c.err(/\.target$/.test(t) ? `Failed to start ${t}: Unit ${t} not found.\n` : `Failed to start ${t}: Operation refused, unit may not be isolated.\n`); return 1; } s.curTarget = t; c.line(`(switched to ${t} — the simulator keeps your shell open)`); return 0; }
     case 'daemon-reload': root(); s.unitDirty = false; s.fstabDirty = false; return 0;
-    case 'list-units': case 'list-unit-files': { const ty = o.type || o.t; const l = Object.entries(s.svc).filter(([k]) => !ty || (ty === 'timer' ? k.endsWith('.timer') : !k.endsWith('.timer'))); c.out((sub === 'list-units' ? '  UNIT                          LOAD   ACTIVE   SUB     DESCRIPTION\n' + l.filter(([, v]) => v.act || o.all || o.a).map(([k, v]) => `  ${disp(k).padEnd(30)}loaded ${(v.act ? 'active' : v.failed ? 'failed' : 'inactive').padEnd(9)}${(v.act ? (k.endsWith('.timer') ? 'waiting' : 'running') : 'dead').padEnd(8)}${SVC_DESC[k] || k}`).join('\n') : 'UNIT FILE                        STATE           PRESET\n' + l.map(([k, v]) => `${disp(k).padEnd(33)}${(v.masked ? 'masked' : v.static ? 'static' : v.en ? 'enabled' : 'disabled').padEnd(16)}disabled`).join('\n')) + '\n'); return 0; }
+    case 'list-units': case 'list-unit-files': { const ty = o.type || o.t; if (ty === 'target' && sub === 'list-units') { const act = TARGET_DEPS[s.curTarget || s.defTarget] || []; c.out('  UNIT                   LOAD   ACTIVE SUB    DESCRIPTION\n' + act.slice().sort().map(u => `  ${u.padEnd(22)} loaded active active ${u.replace('.target', '').replace(/(^|-)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase())}`).join('\n') + `\n\n${act.length} loaded units listed.\n`); return 0; } const l = Object.entries(s.svc).filter(([k]) => !ty || (ty === 'timer' ? k.endsWith('.timer') : !k.endsWith('.timer'))); c.out((sub === 'list-units' ? '  UNIT                          LOAD   ACTIVE   SUB     DESCRIPTION\n' + l.filter(([, v]) => v.act || o.all || o.a).map(([k, v]) => `  ${disp(k).padEnd(30)}loaded ${(v.act ? 'active' : v.failed ? 'failed' : 'inactive').padEnd(9)}${(v.act ? (k.endsWith('.timer') ? 'waiting' : 'running') : 'dead').padEnd(8)}${SVC_DESC[k] || k}`).join('\n') : 'UNIT FILE                        STATE           PRESET\n' + l.map(([k, v]) => `${disp(k).padEnd(33)}${(v.masked ? 'masked' : v.static ? 'static' : v.en ? 'enabled' : 'disabled').padEnd(16)}disabled`).join('\n')) + '\n'); return 0; }
     case 'list-timers': { const l = Object.entries(s.svc).filter(([k, v]) => k.endsWith('.timer') && v.act); c.out('NEXT                         LEFT     LAST PASSED UNIT                         ACTIVATES\n' + l.map(([k]) => `${nextCalendar(iniGet(unitFileText(s, k), 'OnCalendar')).padEnd(29)}${'14h'.padEnd(9)}-    -      ${k.padEnd(29)}${iniGet(unitFileText(s, k), 'Unit') || k.replace('.timer', '.service')}`).join('\n') + `\nWed 2026-12-02 18:12:00 PST  1h       -    -      dnf-makecache.timer          dnf-makecache.service\n\n${l.length + 1} timers listed.\n`); return 0; }
     case 'reboot': return CMD.reboot(c);
     case 'poweroff': case 'halt': return { o: '(poweroff is disabled in the simulator — use reboot to test persistence)\n' };
@@ -2772,6 +2801,10 @@ CMD.systemctl = c => {
   }
 };
 function nextCalendar(spec) { if (!spec) return 'n/a'; const m = String(spec).match(/(\d{1,2}):(\d{2})/); if (m) return `Thu 2026-12-03 ${p2(+m[1])}:${m[2]}:00 PST`; if (/daily/.test(spec)) return 'Thu 2026-12-03 00:00:00 PST'; if (/hourly/.test(spec)) return 'Wed 2026-12-02 10:00:00 PST'; return 'Thu 2026-12-03 00:00:00 PST'; }
+const TARGET_DEPS = { 'graphical.target': ['graphical.target', 'multi-user.target', 'basic.target', 'sysinit.target', 'network.target'], 'multi-user.target': ['multi-user.target', 'basic.target', 'sysinit.target', 'network.target'], 'rescue.target': ['rescue.target', 'sysinit.target'], 'emergency.target': ['emergency.target'] };
+function targetActive(s, t) { return (TARGET_DEPS[s.curTarget || s.defTarget] || []).includes(t); }
+const RUNLEVEL = { 'graphical.target': '5', 'multi-user.target': '3', 'rescue.target': '1', 'emergency.target': 'S' };
+CMD.runlevel = c => c.line(`N ${RUNLEVEL[c.s.curTarget || c.s.defTarget] || 'unknown'}`);
 CMD.service = c => { const [n, act] = c.a; c.err(`Redirecting to /bin/systemctl ${act} ${n}.service\n`); return CMD.systemctl(Object.assign(c, { a: [act, n] })); };
 CMD.reboot = c => {
   if (c.env.user !== 'root') return { e: 'Call to Reboot failed: Access denied\n', code: 1 };
@@ -2970,7 +3003,7 @@ CMD.parted = c => {
       const fst = words.find(w => /^(xfs|ext[234]|linux-swap|fat(16|32)|btrfs)$/.test(w));
       d.parts.push({ n, start: st, end: en, type: fst === 'linux-swap' ? 'swap' : 'linux', name: d.label === 'gpt' ? (words.find(w => w !== fst) || '') : '' }); continue;
     }
-    if (cmd === 'rm') { const n = +a.shift(); const i = d.parts.findIndex(p => p.n === n); if (i < 0) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (devInUse(s, partDev(dev, n))) return { e: `Error: Partition ${dev}${n} is being used. You must unmount it before you modify it with Parted.\n`, code: 1 }; d.parts.splice(i, 1); delete s.fsys[partDev(dev, n)]; continue; }
+    if (cmd === 'rm') { const n = +a.shift(); const i = d.parts.findIndex(p => p.n === n); if (i < 0) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (devInUse(s, partDev(dev, n))) return { e: `Error: Partition ${dev}${n} is being used. You must unmount it before you modify it with Parted.\n`, code: 1 }; d.parts.splice(i, 1); delete s.fsys[partDev(dev, n)]; delete s.pvs[partDev(dev, n)]; continue; }
     if (cmd === 'set') { const n = +a.shift(), fl = a.shift(), st = a.shift(); const p = d.parts.find(x => x.n === n); if (!p) return { e: `Error: Partition doesn't exist.\n`, code: 1 }; if (fl === 'lvm') p.type = st === 'on' ? 'lvm' : 'linux'; if (fl === 'swap') p.type = st === 'on' ? 'swap' : 'linux'; continue; }
     if (cmd === 'name') { const n = +a.shift(); const p = d.parts.find(x => x.n === n); if (p) p.name = a.shift(); continue; }
     if (cmd === 'unit') { a.shift(); continue; }
@@ -3121,7 +3154,7 @@ CMD.automount = c => ({ o: '(run autofs with: systemctl enable --now autofs)\n' 
 
 // ---- 08-cmd-misc.js ----
 // ===================== COMMANDS: network, time, scheduling, logs, boot, tuned, editors, help =====================
-function activeIPs(s) { const a = s.nm.active.enp1s0; if (!a) return []; const v4 = a.ipv4.method === 'auto' ? ['172.25.250.99'] : []; for (const x of (a.ipv4.addresses || '').split(/[,\s]+/).filter(Boolean)) v4.push(x.split('/')[0]); return v4; }
+function activeIPs(s) { const a = s.nm.active.enp1s0; if (!a) return []; const v4 = a.ipv4.method === 'auto' ? [s.dhcpIP || '172.25.250.99'] : []; for (const x of (a.ipv4.addresses || '').split(/[,\s]+/).filter(Boolean)) v4.push(x.split('/')[0]); return v4; }
 function hostsEntries(s) { const out = []; for (const l of (tryRead(s, '/etc/hosts') || '').split('\n')) { const x = l.replace(/#.*/, '').trim(); if (!x) continue; const f = x.split(/\s+/); for (const n of f.slice(1)) out.push([n, f[0]]); } return out; }
 function resolveHost(s, name) { if (/^\d+\.\d+\.\d+\.\d+$/.test(name)) return name; const h = hostsEntries(s).find(e => e[0] === name); if (h) return h[1]; if (name === curHostname(s) || name === shortHost(s)) return activeIPs(s)[0] || '127.0.0.1'; if (DNS[name]) return DNS[name]; const sh = Object.keys(DNS).find(k => k.split('.')[0] === name); return sh ? DNS[sh] : null; }
 const NM_KEYS = { 'ipv4.addresses': ['ipv4', 'addresses'], ip4: ['ipv4', 'addresses'], 'ipv4.address': ['ipv4', 'addresses'], 'ipv4.gateway': ['ipv4', 'gateway'], gw4: ['ipv4', 'gateway'], 'ipv4.dns': ['ipv4', 'dns'], 'ipv4.method': ['ipv4', 'method'], 'ipv6.addresses': ['ipv6', 'addresses'], ip6: ['ipv6', 'addresses'], 'ipv6.gateway': ['ipv6', 'gateway'], gw6: ['ipv6', 'gateway'], 'ipv6.dns': ['ipv6', 'dns'], 'ipv6.method': ['ipv6', 'method'], 'connection.autoconnect': ['', 'autoconnect'], autoconnect: ['', 'autoconnect'], 'ipv4.dns-search': ['ipv4', 'search'], 'connection.id': ['', 'id'], con: null };
@@ -3178,7 +3211,7 @@ CMD.ip = c => {
   if (/^a(d(d(r(e(s(s)?)?)?)?)?)?$/.test(sub)) {
     let out = '1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host noprefixroute \n       valid_lft forever preferred_lft forever\n';
     out += `2: enp1s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 52:54:00:01:fa:0a brd ff:ff:ff:ff:ff:ff\n`;
-    if (act) { if (act.ipv4.method === 'auto') out += '    inet 172.25.250.99/24 brd 172.25.250.255 scope global dynamic noprefixroute enp1s0\n       valid_lft 3498sec preferred_lft 3498sec\n'; for (const x of (act.ipv4.addresses || '').split(/,\s*/).filter(Boolean)) out += `    inet ${x} brd 172.25.250.255 scope global noprefixroute enp1s0\n       valid_lft forever preferred_lft forever\n`; for (const x of (act.ipv6.addresses || '').split(/,\s*/).filter(Boolean)) out += `    inet6 ${x} scope global noprefixroute \n       valid_lft forever preferred_lft forever\n`; out += '    inet6 fe80::5054:ff:fe01:fa0a/64 scope link noprefixroute \n       valid_lft forever preferred_lft forever\n'; }
+    if (act) { if (act.ipv4.method === 'auto') out += `    inet ${s.dhcpIP || '172.25.250.99'}/24 brd 172.25.250.255 scope global dynamic noprefixroute enp1s0\n       valid_lft 3498sec preferred_lft 3498sec\n`; for (const x of (act.ipv4.addresses || '').split(/,\s*/).filter(Boolean)) out += `    inet ${x} brd 172.25.250.255 scope global noprefixroute enp1s0\n       valid_lft forever preferred_lft forever\n`; for (const x of (act.ipv6.addresses || '').split(/,\s*/).filter(Boolean)) out += `    inet6 ${x} scope global noprefixroute \n       valid_lft forever preferred_lft forever\n`; out += '    inet6 fe80::5054:ff:fe01:fa0a/64 scope link noprefixroute \n       valid_lft forever preferred_lft forever\n'; }
     c.out(out); return 0;
   }
   if (/^r(o(u(t(e)?)?)?)?$/.test(sub)) { if (!act) return 0; const gw = act.ipv4.method === 'auto' ? '172.25.250.254' : act.ipv4.gateway; const ip = activeIPs(s)[0] || ''; c.out((gw ? `default via ${gw} dev enp1s0 proto ${act.ipv4.method === 'auto' ? 'dhcp' : 'static'} metric 100 \n` : '') + `172.25.250.0/24 dev enp1s0 proto kernel scope link src ${ip} metric 100 \n`); return 0; }
@@ -3361,10 +3394,11 @@ function finishRun(s, io, r) {
   if (r && r.tui) res.tui = r.tui;
   if (r && r.clear) res.clear = true;
   if (r && r.rebooted) res.rebooted = true;
-  res.prompt = promptOf(s); return res;
+  res.prompt = promptOf(termOf(s)); return res;
 }
 function handleExit(s, io, x) {
   const e = s.sh;
+  if (s.peerName && !e.stack.length) { s.disconnect = true; io.out.push({ t: 'o', s: 'logout\n' }); return; }
   if (e.stack.length) { const st = e.stack.pop(); Object.assign(e, st); io.out.push({ t: 'o', s: 'logout\n' }); }
   else io.out.push({ t: 'o', s: 'logout\n(You are already the top-level root shell — the simulator keeps you logged in.)\n' });
 }
@@ -3423,7 +3457,7 @@ function mkH(s) {
     mountAt: mp => s.mounts.find(m => m.mp === mp), fstab: () => fstabEntries(s), access: (u, p, w) => canAccess(s, u, get(s, p), w), sudo: u => sudoRule(s, u),
     cron: u => s.cron[u], resolve: h => resolveHost(s, h), host: () => curHostname(s), staticHost: () => (tryRead(s, '/etc/hostname') || '').trim(), keyAuth: (a, b) => sshKeyAuth(s, a, b), journalConf: () => journalConf(s),
     files: (dir) => Object.keys(s.fs).filter(k => k.startsWith(dir + '/') && lget(s, k).t === 'f'), partsOf: d => (s.disks[d] ? s.disks[d].parts.map(p => ({ dev: partDev(d, p.n), size: p.end - p.start, type: p.type })) : []), bsize: d => bsize(s, canon(s, d)),
-    seport: (p) => sePortHas(s, 'http_port_t', p), autofs: p => autofsResolve(s, p), repos: () => activeRepos(s),
+    seport: (p) => sePortHas(s, 'http_port_t', p), peer: n => (s.peers && s.peers[n] ? mkH(s.peers[n]) : null), keyAuthTo: (from, n, to) => !!(s.peers && s.peers[n]) && keyAuthX(s, from, s.peers[n], to), autofs: p => autofsResolve(s, p), repos: () => activeRepos(s),
     run: (line, asUser) => { const c2 = clone(s); c2.sh = freshShell(c2); if (asUser && asUser !== 'root') { const U = c2.users[asUser]; Object.assign(c2.sh, { user: asUser, home: U.home, cwd: U.home, uid: U.uid }); } const r = run(c2, line); return { out: r.out.map(x => x.s).join(''), stdout: r.out.filter(x => x.t === 'o').map(x => x.s).join(''), code: r.code, s: c2 }; },
   };
   return H;
@@ -3432,7 +3466,7 @@ function grade(s, task) {
   const doCheck = (m) => { try { return task.check(m, mkH(m)); } catch (e) { return [['Checker could not evaluate the machine (' + e.message + ')', false]]; } };
   const live = doCheck(clone(s));
   let after = null, bootErrs = [];
-  if (task.persist) { const b = clone(s); bootErrs = boot(b); after = doCheck(b); }
+  if (task.persist) { const b = clone(s); bootErrs = boot(b); if (b.peers) for (const n in b.peers) bootErrs = bootErrs.concat(boot(b.peers[n]).map(e => n + ': ' + e)); after = doCheck(b); }
   const items = live.map((it, i) => ({ label: it[0], live: !!it[1], boot: after ? !!(after[i] && after[i][1]) : null }));
   const pass = items.every(x => x.live && x.boot !== false) && !bootErrs.length;
   return { items, bootErrs, pass };
@@ -3466,8 +3500,9 @@ function grubAsk(s) {
 function bootBanner(s) { return `${OSNAME} 10.0 (Coughlan)\nKernel ${KVER} on x86_64\n\n`; }
 function normalBoot(s, oneTimeArgs) {
   const errs = boot(s);
-  if (oneTimeArgs) s.cmdline = 'BOOT_IMAGE=(hd0,gpt2)/vmlinuz-' + KVER + ' root=/dev/mapper/rhel-root ' + oneTimeArgs;
-  let out = `\n[  OK  ] Started systemd-journald.service.\n[  OK  ] Reached target ${s.defTarget}.\n\n` + bootBanner(s);
+  if (oneTimeArgs) { s.cmdline = 'BOOT_IMAGE=(hd0,gpt2)/vmlinuz-' + KVER + ' root=/dev/mapper/rhel-root ' + oneTimeArgs; const w = oneTimeArgs.split(/\s+/); const u = (w.find(a => a.startsWith('systemd.unit=')) || '').slice(13); if (/^(multi-user|graphical|rescue|emergency)\.target$/.test(u)) s.curTarget = u; else if (w.some(a => a === 'emergency' || a === '-b')) s.curTarget = 'emergency.target'; else if (w.some(a => a === 'single' || a === 's' || a === 'S' || a === '1' || a === 'rescue')) s.curTarget = 'rescue.target'; else if (w.includes('3')) s.curTarget = 'multi-user.target'; else if (w.includes('5')) s.curTarget = 'graphical.target'; }
+  const tgt = s.curTarget || s.defTarget;
+  let out = `\n[  OK  ] Started systemd-journald.service.\n[  OK  ] Reached target ${tgt}.\n\n` + bootBanner(s);
   if (errs.length) out += errs.map(e => `[FAILED] ${e}`).join('\n') + '\nYou are in emergency mode. (SIMULATOR: fix the problem, then reboot again.)\n';
   out += `${curHostname(s)} login: ${s.sh.user} (auto-login)\n`;
   if (s.shadowBad && s.se.mode === 'enforcing') out += `\n(warning: /etc/shadow carries the wrong SELinux label — password logins will fail until it is relabeled)\n`;
@@ -4301,6 +4336,289 @@ function complete(s, line) {
 const FWOPTS = '--state --reload --complete-reload --runtime-to-permanent --check-config --permanent --zone= --get-zones --get-services --get-default-zone --set-default-zone= --get-active-zones --get-zone-of-interface= --list-all --list-all-zones --list-services --list-ports --list-rich-rules --list-interfaces --list-sources --add-service= --remove-service= --query-service= --info-service= --add-port= --remove-port= --query-port= --add-rich-rule= --remove-rich-rule= --query-rich-rule= --add-source= --remove-source= --add-interface= --change-interface= --remove-interface= --add-masquerade --remove-masquerade --query-masquerade --add-forward-port= --remove-forward-port= --new-zone= --delete-zone= --panic-on --panic-off --query-panic --version --help';
 API.complete = complete;
 
+// ---- 14-peers.js ----
+// ===================== SECOND HOST: serverb (ssh, ssh-copy-id, scp, rsync between machines) =====================
+// The machine the terminal starts on is "servera". serverb is a second, complete simulated machine
+// stored in s.peers.serverb and created the first time it is needed. While you are logged in to it
+// over ssh, s.conn === 'serverb' and every command, prompt, editor save and Tab completion goes to it.
+const PEERS = { serverb: { fqdn: 'serverb.lab.example.com', ip: '172.25.250.11' } };
+const SERVERA_IP = '172.25.250.99';
+DNS['serverb.lab.example.com'] = PEERS.serverb.ip; DNS['servera.lab.example.com'] = SERVERA_IP;
+
+function newPeer(name) {
+  const d = PEERS[name]; const p = newMachine();
+  writeFile(p, null, '/etc/hostname', d.fqdn + '\n'); p.dhcpIP = d.ip; p.peerName = name;
+  writeFile(p, null, '/etc/motd', `Welcome to ${d.fqdn}\n`);
+  return p;
+}
+function ensurePeer(s, name) { if (!s.peers) s.peers = {}; return s.peers[name] || (s.peers[name] = newPeer(name)); }
+function peerOf(s) { return (s && s.conn && s.peers && s.peers[s.conn]) || null; }
+function termOf(s) { return peerOf(s) || s; }
+// Which peer (if any) does this host name / address point at, as seen from machine s?
+function peerName(s, host) {
+  if (s.peerName) return null; const ip = resolveHost(s, host);
+  for (const n in PEERS) if (host === n || host === PEERS[n].fqdn || (ip && ip === PEERS[n].ip)) return n;
+  return null;
+}
+function isHomeFromPeer(s, host) { if (!s.peerName) return false; const ip = resolveHost(s, host); return host === 'servera' || /^servera\./.test(host) || ip === SERVERA_IP; }
+const BACK_HOME = h => `(You are on serverb, connected from servera. Type 'exit' to go back instead of opening a connection to ${h}.)\n`;
+function fwAllowsSsh(p) { return !p.fw.running || p.fw.rt.services.includes('ssh') || p.fw.rt.ports.includes('22/tcp'); }
+function sshGate(s, host, pn) {
+  if (!s.nm.active.enp1s0) return `ssh: connect to host ${host} port 22: Network is unreachable\n`;
+  const p = ensurePeer(s, pn);
+  if (!p.nm.active.enp1s0) return `ssh: connect to host ${host} port 22: No route to host\n`;
+  if (!p.svc.sshd || !p.svc.sshd.act) return `ssh: connect to host ${host} port 22: Connection refused\n`;
+  if (!fwAllowsSsh(p)) return `ssh: connect to host ${host} port 22: No route to host\n`;
+  return null;
+}
+// Key-based authentication from user `from` on machine src to user `to` on machine dst.
+function keyAuthX(src, from, dst, to) {
+  const U = dst.users[to]; if (!U || !src.users[from]) return false;
+  const ak = get(dst, U.home + '/.ssh/authorized_keys'); if (!ak) return false;
+  const dir = get(dst, U.home + '/.ssh'); const home = get(dst, U.home);
+  const strict = !!dir && !(dir.mode & 0o022) && !(ak.mode & 0o022) && !(home && home.mode & 0o022) && ak.u === to;
+  return strict && userPubKeys(src, from).some(k => (ak.c || '').includes(k.split(' ').slice(0, 2).join(' ')));
+}
+function permitRootPw(p) {
+  let t = tryRead(p, '/etc/ssh/sshd_config') || ''; const d = get(p, '/etc/ssh/sshd_config.d');
+  if (d && d.t === 'd') for (const f of children(p, '/etc/ssh/sshd_config.d')) if (f.endsWith('.conf')) t += '\n' + (tryRead(p, '/etc/ssh/sshd_config.d/' + f) || '');
+  const m = t.match(/^\s*PermitRootLogin\s+(\S+)/m); return !!m && m[1] === 'yes';
+}
+function shellFor(p, user) { const U = p.users[user]; return { user, cwd: get(p, U.home) ? U.home : '/', home: U.home, uid: U.uid, umask: 0o022, vars: {}, stack: [], last: 0 }; }
+function execOn(p, user, text) {
+  const env = shellFor(p, user); const io = { out: [], heredocs: [] }; let code = 0;
+  try { const r = execText(p, env, text, io); code = (r && r.code) || 0; }
+  catch (x) { if (x instanceof ExitSig) code = x.code || 0; else if (x instanceof ShErr) { io.out.push({ t: 'e', s: 'bash: ' + x.message + '\n' }); code = x.code || 2; } else throw x; }
+  return { o: io.out.filter(x => x.t === 'o').map(x => x.s).join(''), e: io.out.filter(x => x.t === 'e').map(x => x.s).join(''), code };
+}
+const FAKE_HOSTKEY = 'AAAAC3NzaC1lZDI1NTE5AAAAIGq3wL9cXk8YbqN2kTzR0d7vPpQ1sV4mJfH6eUa2Bc9x';
+// First connection to a host asks to confirm its key, then remembers it in ~/.ssh/known_hosts.
+function knownHost(c, host, ip, opts, next) {
+  const dir = c.env.home + '/.ssh', kh = dir + '/known_hosts';
+  const names = l => (l.trim().split(/\s+/)[0] || '').split(',');
+  if ((tryRead(c.s, kh) || '').split('\n').some(l => names(l).includes(host) || names(l).includes(ip))) return next();
+  const add = () => { try { if (!get(c.s, dir)) create(c.s, c.env, dir, 'd', { mode: 0o700, ctx: 'ssh_home_t' }); writeFile(c.s, c.env, kh, `${host === ip ? ip : host + ',' + ip} ssh-ed25519 ${FAKE_HOSTKEY}\n`, true); const n = get(c.s, kh); if (n && n.mode & 0o077) n.mode = 0o644; } catch (e) { /* home not writable: the real client only warns */ } };
+  const warn = `Warning: Permanently added '${host}' (ED25519) to the list of known hosts.\n`;
+  const withWarn = r => Object.assign({}, r, { e: warn + (r.e || '') });
+  if (/StrictHostKeyChecking\s*=\s*(no|accept-new|off)/i.test(opts)) { add(); return withWarn(next()); }
+  if (/StrictHostKeyChecking\s*=\s*yes/i.test(opts) || /BatchMode\s*=\s*yes/i.test(opts)) return { e: `No ED25519 host key is known for ${host} and you have requested strict checking.\nHost key verification failed.\n`, code: 255 };
+  return { o: `The authenticity of host '${host} (${ip})' can't be established.\nED25519 key fingerprint is SHA256:Qm3uX0yb8V+gN1y5pZr4c2T9hK7wE6aL0sD3fJ8iUoA.\nThis key is not known by any other names.\n`,
+    ask: { q: 'Are you sure you want to continue connecting (yes/no/[fingerprint])? ' },
+    k: a => { if (!/^yes$/i.test(a.trim())) return { e: 'Host key verification failed.\n', code: 255 }; add(); return withWarn(next()); } };
+}
+const optStr = o => [].concat(o.o || []).join(' ');
+const DENIED = (user, host) => `${user}@${host}: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).\n`;
+// Password / key authentication against a peer. `ok` runs once the user is in.
+function peerAuth(c, p, user, host, opts, ok, code) {
+  const U = p.users[user]; code = code || 255;
+  const pwq = { q: `${user}@${host}'s password: `, secret: true };
+  if (U && keyAuthX(c.s, c.env.user, p, user)) return ok();
+  if (/BatchMode\s*=\s*yes/i.test(opts) || /PasswordAuthentication\s*=\s*no/i.test(opts)) return { e: DENIED(user, host), code };
+  const tries = n => ({ ask: pwq, k: pw => {
+    const good = U && U.pw && !U.locked && phash(pw) === U.pw && (user !== 'root' || permitRootPw(p));
+    if (good) return ok();
+    const note = user === 'root' && U && phash(pw) === U.pw ? '(RHEL 10 default PermitRootLogin prohibit-password: root can only log in with a key)\n' : '';
+    return n > 1 ? { e: 'Permission denied, please try again.\n' + note, ask: tries(n - 1).ask, k: tries(n - 1).k } : { e: note + DENIED(user, host), code };
+  } });
+  return tries(3);
+}
+
+// ---------- ssh ----------
+const sshLocal = CMD.ssh;
+// ssh stops reading its own options at the destination: `ssh host ls -la` runs `ls -la` remotely.
+function sshArgs(a) { const out = []; for (let i = 0; i < a.length; i++) { const x = a[i]; if (x[0] === '-' && x.length > 1) { out.push(x); if (/^-[ipolFJ]$/.test(x)) out.push(a[++i]); continue; } return out.concat(x, '--', a.slice(i + 1)); } return out; }
+CMD.ssh = c => {
+  c.a = sshArgs(c.a); const { o, rest } = getopt(c.a, 'i:p:o:l:tvqXTNnA'); if (!rest[0]) return sshLocal(c);
+  let { user, host } = parseUH(c, rest[0]); if (o.l) user = o.l; const cmd = rest.slice(1);
+  if (isHomeFromPeer(c.s, host)) return { e: BACK_HOME(host), code: 255 };
+  const pn = peerName(c.s, host); if (!pn) return sshLocal(c);
+  const g = sshGate(c.s, host, pn); if (g) return { e: g, code: 255 };
+  const p = c.s.peers[pn]; const opts = optStr(o);
+  const go = () => {
+    const U = p.users[user];
+    if (/nologin|false/.test(U.shell)) return { o: 'This account is currently not available.\n', e: `Connection to ${host} closed.\n`, code: 1 };
+    if (cmd.length) return execOn(p, user, cmd.join(' '));
+    c.s.conn = pn; p.sh = shellFor(p, user);
+    const motd = tryRead(p, '/etc/motd') || '';
+    return { o: motd + `Last login: Wed Dec  2 08:41:07 2026 from ${SERVERA_IP}\n(ssh session on ${pn} as ${user} — type 'exit' to return to servera)\n` };
+  };
+  return knownHost(c, host, PEERS[pn].ip, opts, () => peerAuth(c, p, user, host, opts, go));
+};
+
+// ---------- ssh-copy-id ----------
+const sshCopyIdLocal = CMD['ssh-copy-id'];
+CMD['ssh-copy-id'] = c => {
+  const { o, rest } = getopt(c.a, 'i:fnp:o:'); if (!rest[0]) return sshCopyIdLocal(c);
+  const { user, host } = parseUH(c, rest[0]);
+  if (isHomeFromPeer(c.s, host)) return { e: BACK_HOME(host), code: 1 };
+  const pn = peerName(c.s, host); if (!pn) return sshCopyIdLocal(c);
+  const pubF = o.i ? (o.i.endsWith('.pub') ? P(c, o.i) : P(c, o.i) + '.pub') : null;
+  const keys = pubF ? [tryRead(c.s, pubF)].filter(Boolean) : userPubKeys(c.s, c.env.user);
+  if (!keys.length) return { e: `/usr/bin/ssh-copy-id: ERROR: No identities found\n`, code: 1 };
+  const info = `/usr/bin/ssh-copy-id: INFO: Source of key(s) to be installed: "${pubF || c.env.home + '/.ssh/id_' + (keys[0].startsWith('ssh-rsa') ? 'rsa' : 'ed25519') + '.pub'}"\n`;
+  const g = sshGate(c.s, host, pn); if (g) return { e: info + g, code: 1 };
+  const p = c.s.peers[pn]; const opts = optStr(o);
+  const finish = () => {
+    let added = 0; for (const k of keys) if (addAuthorizedKey(p, user, k)) added++;
+    if (!added) return { e: `/usr/bin/ssh-copy-id: WARNING: All keys were skipped because they already exist on the remote system.\n\t\t(if you think this is a mistake, you may want to use -f option)\n`, code: 0 };
+    return { o: `\nNumber of key(s) added: ${added}\n\nNow try logging into the machine, with: "ssh '${user}@${host}'"\nand check to make sure that only the key(s) you wanted were added.\n` };
+  };
+  const r = knownHost(c, host, PEERS[pn].ip, opts, () => Object.assign(keyAuthX(c.s, c.env.user, p, user) ? {} : { o: `/usr/bin/ssh-copy-id: INFO: attempting to log in with the new key(s), to filter out any that are already installed\n/usr/bin/ssh-copy-id: INFO: 1 key(s) remain to be installed -- if you are prompted now it is to install the new keys\n` }, peerAuth(c, p, user, host, opts, finish, 1)));
+  return Object.assign({}, r, { e: info + (r.e || '') });
+};
+
+// ---------- scp / rsync ----------
+function copyAcross(ss, src, ds, dst, env, preserve) {
+  const n = get(ss, src); const props = { c: n.c, tgt: n.tgt, sz: n.sz };
+  props.mode = preserve ? n.mode & 0o7777 : (n.mode & ~umaskOf(env) & 0o777);
+  const ex = lget(ds, dst);
+  if (ex && ex.t !== 'd' && n.t !== 'd') { if (env.user !== 'root' && !canAccess(ds, env.user, ex, 'w')) throw err(`${dst}: Permission denied`); ex.c = n.c; delete ex.sz; if (n.sz != null) ex.sz = n.sz; ex.mt = ds.clock; return; }
+  if (!ex) { const nn = create(ds, env, dst, n.t, props); nn.mode = props.mode; }
+  if (n.t === 'd') for (const k of children(ss, src)) copyAcross(ss, jp(src, k), ds, jp(dst, k), env, preserve);
+}
+const scpLocal = CMD.scp;
+CMD.scp = c => {
+  const { o, rest } = getopt(c.a, 'rpqCP:i:o:346'); if (rest.length < 2) return scpLocal(c);
+  const map = x => { const m = x.match(/^(?:([^@:/]+)@)?([^:/]+):(.*)$/); if (!m) return { local: true, path: x }; return { user: m[1] || c.env.user, host: m[2], path: m[3] || '.' }; };
+  const ends = rest.map(map); const dst = ends[ends.length - 1]; const srcs = ends.slice(0, -1);
+  const remotes = ends.filter(e => !e.local);
+  if (!remotes.length) return CMD.cp(Object.assign(c, { a: (o.r ? ['-r'] : []).concat(o.p ? ['-p'] : [], rest) }));
+  for (const e of remotes) if (isHomeFromPeer(c.s, e.host)) return { e: BACK_HOME(e.host), code: 1 };
+  const pns = remotes.map(e => peerName(c.s, e.host));
+  if (pns.every(x => !x)) return scpLocal(c);
+  if (remotes.length > 1 && new Set(remotes.map(e => e.host)).size > 1) return { e: '(copying between two remote hosts is not simulated — copy from or to this machine)\n', code: 1 };
+  const R = remotes[0], pn = peerName(c.s, R.host);
+  if (!pn) return scpLocal(c);
+  const g = sshGate(c.s, R.host, pn); if (g) return { e: g + 'scp: Connection closed\n', code: 1 };
+  const p = c.s.peers[pn]; const opts = optStr(o);
+  const doCopy = () => {
+    const ru = p.users[R.user]; let out = '', errs = '', code = 0;
+    const renv = shellFor(p, R.user);
+    const side = e => e.local ? { m: c.s, env: c.env, path: P(c, e.path) } : { m: p, env: renv, path: e.path[0] === '/' ? norm(e.path) : norm(ru.home + '/' + e.path) };
+    const D = side(dst);
+    for (const s0 of srcs) {
+      const S = side(s0); const n = get(S.m, S.path);
+      if (!n) { errs += `scp: ${s0.path}: No such file or directory\n`; code = 1; continue; }
+      if (n.t === 'd' && !o.r) { errs += `scp: ${s0.path}: not a regular file\n`; code = 1; continue; }
+      if (S.env.user !== 'root' && !canAccess(S.m, S.env.user, n, 'r')) { errs += `scp: ${s0.path}: Permission denied\n`; code = 1; continue; }
+      let dp = D.path; const dn = get(D.m, dp);
+      if (dn && dn.t === 'd') dp = jp(real(D.m, dp), basename(S.path));
+      else if (!get(D.m, dirname(dp))) { errs += `scp: ${dst.local ? dst.path : dirname(dp)}: No such file or directory\n`; code = 1; continue; }
+      try { copyAcross(S.m, real(S.m, S.path), D.m, dp, D.env, !!o.p); }
+      catch (x) { errs += `scp: ${dst.local ? dst.path : dp}: ${/Permission denied/.test(x.message) ? 'Permission denied' : x.message}\n`; code = 1; continue; }
+      if (!o.q) out += `${basename(S.path).padEnd(40)} 100%  ${n.t === 'd' ? '4096' : fsize(n)}     1.2MB/s   00:00\n`;
+    }
+    return { o: out, e: errs, code };
+  };
+  return knownHost(c, R.host, PEERS[pn].ip, opts, () => peerAuth(c, p, R.user, R.host, opts, doCopy, 1));
+};
+CMD.rsync = c => {
+  const { o, rest } = getopt(c.a, 'avrzPhnqpe:', { progress: 0, delete: 0, archive: 0, verbose: 0, recursive: 0 });
+  if (rest.length < 2) throw err('usage: rsync [OPTION]... SRC [SRC]... DEST');
+  const rec = o.a || o.r || o.archive || o.recursive;
+  if (rest.some(x => /^[^/]*:/.test(x))) return CMD.scp(Object.assign(c, { a: (rec ? ['-r'] : []).concat(o.a || o.p || o.archive ? ['-p'] : [], rest) }));
+  return CMD.cp(Object.assign(c, { a: [rec ? '-a' : '-p', ...rest] }));
+};
+
+// ---------- routing the terminal to the machine you are logged in to ----------
+function runRouted(s, text) {
+  const p = peerOf(s); if (!p) return run(s, text);
+  const t = text.replace(/\s+$/, ''); if (t.trim()) { s.hist.push(t.split('\n')[0]); if (s.hist.length > 500) s.hist.shift(); }
+  const r = run(p, text); return afterRemote(s, p, r);
+}
+function afterRemote(s, p, r) {
+  if (p.disconnect) { delete p.disconnect; s.conn = null; r.out.push({ t: 'o', s: `Connection to ${s.peers[p.peerName] === p ? p.peerName : 'serverb'} closed.\n` }); r.prompt = promptOf(s); delete r.pending; }
+  else if (r.rebooted) { s.conn = null; r.out = [{ t: 'o', s: `\nBroadcast message from root@${curHostname(p)} on pts/1:\n\nThe system will reboot now!\n\nConnection to ${p.peerName} closed by remote host.\nConnection to ${p.peerName} closed.\n` }]; delete r.rebooted; delete r.pending; r.prompt = promptOf(s); }
+  return r;
+}
+API.run = runRouted;
+API.answer = (s, pending, text) => { const p = peerOf(s); const r = answer(s, pending, text); return p ? afterRemote(s, p, r) : r; };
+API.promptOf = s => promptOf(termOf(s));
+API.term = termOf;
+API.ensurePeer = ensurePeer;
+API.saveEdit = (s, edit, text) => saveEdit(edit.kind === 'grub' ? s : termOf(s), edit, text);
+{ const c0 = API.complete, n0 = API.nmState, n1 = API.nmApply; API.complete = (s, line) => c0(termOf(s), line); API.nmState = s => n0(termOf(s)); API.nmApply = (s, op) => n1(termOf(s), op); }
+{ const h0 = API.hardReset; API.hardReset = (s, toGrub) => { s.conn = null; return h0(s, toGrub); }; }
+
+// ---- 15-docs.js ----
+// ===================== SYSTEM DOCUMENTATION: man sections, man -k / apropos, whatis =====================
+// MAN (08-cmd-misc.js) holds a description and examples per page. Here every page also gets its
+// manual section, and pages that share a name across sections (crontab(1) and crontab(5)) are kept apart.
+const MAN_SECTION = { passwd: 1, chage: 1, crontab: 1, at: 1, find: 1, tar: 1, flatpak: 1, 'ssh-keygen': 1, 'ssh-copy-id': 1, setfacl: 1, chmod: 1, journalctl: 1, systemctl: 1, 'firewall-cmd': 1, nmcli: 1, renice: 1, 'tuned-adm': 8, autofs: 5, 'auto.master': 5, 'journald.conf': 5, 'systemd.timer': 5, 'systemd.time': 7, 'chrony.conf': 5, sudoers: 5, fstab: 5 };
+const MAN_EXTRA = [
+  ['crontab', 5, 'files used to schedule the execution of programs', 'minute hour day-of-month month day-of-week [user] command\n*/5 * * * * /usr/local/bin/check.sh\n(/etc/crontab and /etc/cron.d/* have the extra user field)'],
+  ['passwd', 5, 'password file', 'name:password:UID:GID:GECOS:directory:shell'],
+  ['shadow', 5, 'shadowed password file', 'name:hash:lastchg:min:max:warn:inactive:expire:'],
+  ['group', 5, 'user group file', 'group_name:password:GID:user_list'],
+  ['hosts', 5, 'static table lookup for hostnames', '172.25.250.11  serverb.lab.example.com serverb'],
+  ['resolv.conf', 5, 'resolver configuration file', 'search lab.example.com\nnameserver 172.25.250.254'],
+  ['sshd_config', 5, 'OpenSSH daemon configuration file', 'PermitRootLogin prohibit-password\nPasswordAuthentication yes\n(drop-ins: /etc/ssh/sshd_config.d/*.conf)'],
+  ['ssh_config', 5, 'OpenSSH client configuration file', 'Host serverb\n    User natasha\n    StrictHostKeyChecking accept-new'],
+  ['ssh', 1, 'OpenSSH remote login client', 'ssh natasha@serverb\nssh serverb hostname'],
+  ['scp', 1, 'OpenSSH secure file copy', 'scp file.txt natasha@serverb:/tmp/\nscp -r serverb:/etc/app /root/'],
+  ['sftp', 1, 'OpenSSH secure file transfer', 'sftp natasha@serverb'],
+  ['rsync', 1, 'a fast, versatile, remote (and local) file-copying tool', 'rsync -av /srv/data/ serverb:/srv/data/'],
+  ['systemd.unit', 5, 'Unit configuration', '[Unit]\nDescription=...\n[Install]\nWantedBy=multi-user.target'],
+  ['systemd.special', 7, 'Special systemd units', 'default.target, multi-user.target, graphical.target, rescue.target, emergency.target'],
+  ['bootup', 7, 'System bootup process', 'systemd.unit=rescue.target on the kernel command line boots into rescue mode once'],
+  ['kernel-command-line', 7, 'Kernel command line parameters', 'systemd.unit=multi-user.target\nrd.break\ninit=/bin/bash'],
+  ['semanage-fcontext', 8, 'SELinux Policy Management file context tool', 'semanage fcontext -a -t httpd_sys_content_t "/srv/web(/.*)?"\nrestorecon -Rv /srv/web'],
+  ['semanage-port', 8, 'SELinux Policy Management port mapping tool', 'semanage port -a -t http_port_t -p tcp 82'],
+  ['semanage-boolean', 8, 'SELinux Policy Management boolean tool', 'semanage boolean -l | grep httpd'],
+  ['selinux', 8, 'NSA Security-Enhanced Linux (SELinux)', 'getenforce\nsetenforce 0|1\n/etc/selinux/config: SELINUX=enforcing'],
+  ['nmcli-examples', 7, 'usage examples of nmcli', 'nmcli con mod enp1s0 ipv4.addresses 172.25.250.10/24 ipv4.method manual\nnmcli con up enp1s0'],
+  ['dnf', 8, 'DNF Package Management Utility', 'dnf install httpd\ndnf update tuned\ndnf install http://host/path/pkg.rpm'],
+  ['yum.conf', 5, 'DNF/YUM configuration and .repo file format', '[repo-id]\nname=...\nbaseurl=http://...\nenabled=1\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/...'],
+  ['lvremove', 8, 'Remove logical volume(s) from the system', 'lvremove -y datavg/datalv'],
+  ['vgremove', 8, 'Remove volume group(s)', 'vgremove datavg'],
+  ['pvremove', 8, 'Remove LVM label(s) from physical volume(s)', 'pvremove /dev/vdb1'],
+  ['umask', 1, 'set file mode creation mask (bash builtin)', 'umask 027  (in ~/.bashrc for one user)'],
+  ['man', 1, 'an interface to the system reference manuals', 'man 5 crontab\nman -k crontab   (= apropos)\nSections: 1 user commands, 5 file formats, 7 overviews, 8 admin commands'],
+  ['apropos', 1, 'search the manual page names and descriptions', 'apropos "file context"'],
+];
+function manPages() {
+  const out = Object.entries(MAN).map(([n, v]) => ({ n, sec: MAN_SECTION[n] || 8, d: v[0], ex: v[1] }));
+  for (const [n, sec, d, ex] of MAN_EXTRA) { const i = out.findIndex(p => p.n === n && p.sec === sec); if (i >= 0) out[i] = { n, sec, d, ex }; else out.push({ n, sec, d, ex }); }
+  return out.sort((a, b) => a.n.localeCompare(b.n) || a.sec - b.sec);
+}
+const SEC_TITLE = { 1: 'User Commands', 5: 'File Formats Manual', 7: 'Miscellaneous Information Manual', 8: "System Manager's Manual" };
+const whatisLine = p => `${p.n} (${p.sec})`.padEnd(24) + ` - ${p.d}`;
+function apropos(c, q) {
+  q = String(q || '').toLowerCase(); if (!q) return { e: 'apropos what?\n', code: 1 };
+  const l = manPages().filter(p => p.n.toLowerCase().includes(q) || p.d.toLowerCase().includes(q));
+  if (!l.length) return { e: `${q}: nothing appropriate.\n`, code: 16 };
+  c.out(l.map(whatisLine).join('\n') + '\n'); return 0;
+}
+CMD.apropos = c => apropos(c, c.a.filter(x => x[0] !== '-').join(' '));
+CMD.whatis = c => { let code = 0; for (const t of c.a.filter(x => x[0] !== '-')) { const l = manPages().filter(p => p.n === t); if (l.length) c.out(l.map(whatisLine).join('\n') + '\n'); else { c.line(`${t}: nothing appropriate.`); code = 16; } } return code; };
+CMD.man = c => {
+  if (c.a.includes('-k')) return apropos(c, c.a.filter(x => x !== '-k').join(' '));
+  if (c.a.includes('-f')) return CMD.whatis(Object.assign(c, { a: c.a.filter(x => x !== '-f') }));
+  const a = c.a.filter(x => x[0] !== '-'); if (!a.length) return { e: 'What manual page do you want?\nFor example, try \'man man\'.\n', code: 1 };
+  let sec = null; if (a.length > 1 && /^\d[a-z]?$/.test(a[0])) sec = parseInt(a.shift(), 10);
+  let t = a[0]; const m = t.match(/^(.+)\.(\d)$/); if (m && !sec) { t = m[1]; sec = +m[2]; }
+  const pages = manPages().filter(p => p.n === t && (sec == null || p.sec === sec));
+  if (!pages.length) { if (sec == null && CMD[t]) pages.push({ n: t, sec: 1, d: 'see the command itself with --help', ex: '' }); else return { e: sec != null ? `No manual entry for ${t} in section ${sec}\n` : `No manual entry for ${t}\n`, code: 16 }; }
+  const p = pages[0]; const others = manPages().filter(x => x.n === t && x.sec !== p.sec);
+  c.out(`${t.toUpperCase()}(${p.sec})${' '.repeat(Math.max(4, 30 - t.length))}${SEC_TITLE[p.sec] || ''}\n\nNAME\n       ${t} - ${p.d}\n\n${p.ex ? 'EXAMPLES\n' + p.ex.split('\n').map(x => '       ' + x).join('\n') + '\n\n' : ''}${others.length ? 'SEE ALSO\n       ' + others.map(x => `${x.n}(${x.sec})`).join(', ') + '\n' : ''}`);
+  return 0;
+};
+CMD.info = CMD.man;
+// A small /usr/share/doc tree: packages ship README files and example configuration there.
+const DOCS = {
+  '/usr/share/doc/chrony/README': 'chrony is a versatile implementation of the Network Time Protocol (NTP).\nSee chrony.conf(5) and the example files in this directory.\n',
+  '/usr/share/doc/chrony/examples/chrony.conf.example1': '# Use public NTP servers from the pool.ntp.org project.\npool pool.ntp.org iburst\ndriftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\n',
+  '/usr/share/doc/chrony/examples/chrony.conf.example2': '# Use a local NTP server\nserver ntp.example.com iburst\ndriftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\nallow 192.168.0.0/16\nlogdir /var/log/chrony\n',
+  '/usr/share/doc/sudo/examples/sudoers': '#\n# Sample /etc/sudoers file.\n#\n# User alias specification\nUser_Alias\tFULLTIMERS = millert, mikef, dowdy\n# Cmnd alias specification\nCmnd_Alias\tSHUTDOWN = /usr/sbin/shutdown\n# Runas alias specification\nRunas_Alias\tOP = root, operator\n# User privilege specification\nroot\tALL = (ALL) ALL\n%wheel\tALL = (ALL) ALL\nFULLTIMERS\tALL = NOPASSWD: ALL\n',
+  '/usr/share/doc/sudo/README.md': 'Sudo is a program designed to allow a sysadmin to give limited root privileges to users.\nExample policies are in the examples/ directory.\n',
+  '/usr/share/doc/autofs/README': 'autofs mounts file systems on demand. See auto.master(5) and autofs(5).\nExamples: /usr/share/doc/autofs/examples/\n',
+  '/usr/share/doc/autofs/examples/auto.misc': '#\n# This is an automounter map and it has the following format\n# key [ -mount-options-separated-by-comma ] location\n#\ncd\t\t-fstype=iso9660,ro,nosuid,nodev\t:/dev/cdrom\nremote\t\t-rw,soft\t\tclassroom.example.com:/exports/share\n',
+  '/usr/share/doc/firewalld/README.md': 'firewalld provides a dynamically managed firewall. Use firewall-cmd --permanent, then firewall-cmd --reload.\n',
+  '/usr/share/doc/openssh/README': 'OpenSSH: ssh(1), scp(1), sftp(1), ssh-keygen(1), sshd_config(5).\n',
+};
+function seedDocs(s) { for (const p in DOCS) if (!get(s, p)) { mkdirp(s, null, dirname(p)); writeFile(s, null, p, DOCS[p]); const n = get(s, p); n.ctx = 'usr_t'; } }
+API._.seedDocs = seedDocs; API._.DOCS = DOCS;
+
 return API;
 })();
 if (typeof module !== "undefined") module.exports = RH;
@@ -4711,7 +5029,7 @@ function banner() {
 }
 function restoreTerm() { pending = null; buf = []; RH.promptOf(M()); const a = mode === 'practice' ? attempt(cur) : null; if (a && a.log) tout.innerHTML = a.log; else { tout.innerHTML = ''; banner(); } setPrompt(RH.promptOf(M())); updHost(); }
 function saveLog() { if (mode === 'practice' && att[cur]) att[cur].log = tout.innerHTML; }
-function updHost() { const s = M(); let h = 'localhost'; try { h = (RH._.readFile(s, '/etc/hostname') || 'localhost').trim() || 'localhost'; } catch (e) {} $('#thost').textContent = s.rescue ? `recovery shell — ${s.rescue.kind}` : `${s.sh ? s.sh.user : 'root'}@${h} — RHEL 10.0`; }
+function updHost() { const s0 = M(); const s = RH.term(s0); let h = 'localhost'; try { h = (RH._.readFile(s, '/etc/hostname') || 'localhost').trim() || 'localhost'; } catch (e) {} $('#thost').textContent = s0.rescue ? `recovery shell — ${s0.rescue.kind}` : `${s.sh ? s.sh.user : 'root'}@${h} — RHEL 10.0${s !== s0 ? ' (over ssh)' : ''}`; $('#termwrap').classList.toggle('remote', s !== s0); }
 function handle(res) {
   if (res.clear) tout.innerHTML = '';
   for (const o of res.out) print(o.s, o.t === 'e' ? 'e' : null);
@@ -4747,7 +5065,7 @@ tin.addEventListener('keydown', e => {
 });
 termEl.addEventListener('mouseup', () => { if (!window.getSelection().toString()) tin.focus(); });
 const guardExam = () => mode === 'exam' && (!exam || exam.submitted);
-$('#b-reboot').onclick = () => { if (guardExam()) return; tin.value = ''; const s = M(); pending = null; buf = []; if (s.sh && s.sh.user === 'root' && !s.rescue && !s.grubPause) submitLine('reboot'); else { print('\n', ''); handle(RH.hardReset(s, false)); } tin.focus(); };
+$('#b-reboot').onclick = () => { if (guardExam()) return; tin.value = ''; const s = M(); pending = null; buf = []; if (s.sh && s.sh.user === 'root' && !s.rescue && !s.grubPause && RH.term(s) === s) submitLine('reboot'); else { print('\n', ''); handle(RH.hardReset(s, false)); } tin.focus(); };
 $('#b-grub').onclick = () => { if (guardExam()) return; tin.value = ''; pending = null; buf = []; handle(RH.hardReset(M(), true)); tin.focus(); };
 $('#b-reset').onclick = () => {
   if (guardExam()) return;

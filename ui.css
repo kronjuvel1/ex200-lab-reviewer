@@ -90,6 +90,7 @@ kbd{font:500 11px var(--mono);border:1px solid var(--term-border);background:#18
 .tbar .lights{display:flex;gap:6px}.tbar .lights i{width:11px;height:11px;border-radius:50%;background:#3f3f46}
 .tbar .lights i:nth-child(1){background:#ef4444}.tbar .lights i:nth-child(2){background:#eab308}.tbar .lights i:nth-child(3){background:#22c55e}
 .tbar .host{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+.termwrap.remote .tbar .host{color:#f0b429}
 .tbar .grip{color:#52525b;font-size:13px;letter-spacing:-1px}
 .tbar button{background:transparent;border:1px solid var(--term-border);color:#d4d4d8;border-radius:6px;padding:0 9px;height:26px;font:500 12px var(--sans);cursor:pointer}
 .tbar button:hover{background:#27272a;color:#fff}
