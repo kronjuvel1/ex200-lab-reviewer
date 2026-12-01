@@ -1,0 +1,13 @@
+{
+  "name": "rhcsa10-lab",
+  "version": "2.0.0",
+  "description": "Browser-based RHCSA (EX200, RHEL 10) practice lab with a simulated RHEL 10 server and state-based grading",
+  "license": "MIT",
+  "author": "Roberto M. Santos",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "test": "node build.js && node tests/grade-all.js 12 && node tests/alt-paths.js"
+  },
+  "engines": { "node": ">=18" }
+}

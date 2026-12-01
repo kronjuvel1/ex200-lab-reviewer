@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RHCSA 10 Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>/*CMCSS*/</style>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg></span><h1>RHCSA 10 Lab <b>/ EX200</b></h1><span>Practice on a simulated RHEL 10 server</span></div>
+  <nav class="modes" aria-label="Mode"><button id="m-practice" aria-pressed="true">Practice</button><button id="m-mock-a" aria-pressed="false">Mock A</button><button id="m-mock-b" aria-pressed="false">Mock B</button><button id="m-random" class="rand" aria-pressed="false">Random exam</button></nav>
+  <div class="stats" id="stats"></div>
+</header>
+<main class="app">
+  <aside class="rail" id="rail" aria-label="Objectives"></aside>
+  <section class="termslot" id="termslot"><div class="ghostslot" id="ghostslot"><span>The terminal is floating.</span><button class="btn" id="b-dock2">Dock it here</button></div>
+  <div class="termwrap" id="termwrap" aria-label="Terminal">
+    <div class="tbar" id="tbar" title="Drag to move the terminal · double-click to dock"><span class="lights"><i></i><i></i><i></i></span><span class="grip" aria-hidden="true">⋮⋮</span><span class="host" id="thost">root@localhost — RHEL 10.0</span>
+      <label class="picker"><select id="picker" class="btn" aria-label="Choose task"></select></label>
+      <button id="b-reboot" title="Reboot the VM (tests persistence)">Reboot</button><button id="b-grub" title="Power-cycle and stop at the GRUB menu">GRUB…</button><button id="b-reset" title="Throw away this VM and start fresh">Reset VM</button><button id="b-dock" title="Pop the terminal out into a movable window">Pop out</button></div>
+    <div class="term" id="term"><div class="tout" id="tout"></div><div class="tin-row"><span class="pr" id="pr"></span><input class="tin" id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command input"></div></div>
+    <div class="tfoot"><span><kbd>Tab</kbd> complete</span><span><kbd>↑</kbd><kbd>↓</kbd> history</span><span><kbd>Ctrl</kbd>+<kbd>C</kbd> cancel</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd> clear</span><span>vim/nano open an editor · <code>help</code> lists commands</span><span class="draghint">drag the title bar to move</span></div>
+  </div></section>
+  <section class="sheet" id="sheet" aria-live="polite"></section>
+</main>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Editor"><div class="ed">
+  <header><span id="ed-title">vim</span><label><input type="checkbox" id="ed-vim"> Vim keys</label><button class="btn" id="ed-save">Save &amp; quit</button><button class="btn ghost" id="ed-quit" style="color:#ddd">Quit</button></header>
+  <div id="ed-host" style="flex:1;display:flex;flex-direction:column;min-height:0"><textarea id="ed-text" spellcheck="false" autocapitalize="off" aria-label="File contents"></textarea></div>
+  <div class="vimstat" id="ed-stat"></div>
+  <div class="msg" id="ed-msg"></div>
+</div></div>
+<div class="toast" id="toast"></div>
+<script>/*CMJS*/</script>
+<script>/*ENGINE*/</script>
+<script>/*TASKS*/</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const META = LAB.META; const metaOf = id => META.find(t => t.id === id);
+const CATS = [...new Set(META.map(t => t.cat))];
+const LEVELS = ['Trainee', 'Operator', 'Junior admin', 'Sysadmin', 'Senior sysadmin', 'Exam-ready', 'Red-hot root'];
+const DAY = 86400000, INTERVALS = [0.25, 1, 3, 7, 16, 35];
+const KEY = 'rhcsa10-lab-v1';
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+let P = Object.assign({ done: {}, xp: 0, streak: 0, best: 0, srs: {}, times: {}, exams: {}, seeds: {}, vim: true }, store.get(KEY, {}));
+const save = () => store.set(KEY, P);
+const fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+const par = t => Math.round(t.xp * 12 * (t.diff === 3 ? 1.25 : 1));
+
+let mode = 'practice', cur = META[0].id, exam = null, examView = null;
+const att = {}; // per task practice attempt: {task, m, hints, sol, start, awarded, log}
+function attempt(id, reroll) {
+  let a = att[id];
+  if (!a || reroll) { const seed = reroll ? 1 + Math.floor(Math.random() * 99999) : (P.seeds[id] || 0); P.seeds[id] = seed; save(); const task = LAB.make(id, seed); a = att[id] = { task, m: LAB.practiceMachine(task), hints: 0, sol: false, start: Date.now(), awarded: false, log: null }; }
+  return a;
+}
+const curTask = () => mode === 'exam' ? exam.tasks.find(t => t.id === cur) : attempt(cur).task;
+const M = () => mode === 'exam' ? exam.m : attempt(cur).m;
+
+// ---------------- terminal ----------------
+const tout = $('#tout'), tin = $('#tin'), pr = $('#pr'), termEl = $('#term');
+let pending = null, buf = [], hist = store.get(KEY + '-hist', []), hi = -1, draft = '';
+function print(text, cls) { if (!text) return; const sp = document.createElement('span'); if (cls) sp.className = cls; sp.textContent = text; tout.appendChild(sp); while (tout.childNodes.length > 1500) tout.removeChild(tout.firstChild); requestAnimationFrame(() => { termEl.scrollTop = termEl.scrollHeight; }); }
+function setPrompt(t, secret) { pr.textContent = t; tin.type = secret ? 'password' : 'text'; }
+function banner() {
+  print(`Red Hat Enterprise Linux 10.0 (Coughlan)\nKernel ${RH._.KVER} on x86_64\n\n`, 'dim');
+  if (mode === 'exam') print(`# ${exam.def.title}: ${exam.def.ids.length} tasks, one shared server. Work in any order.\n# Everything is graded after a reboot when you submit.\n\n`, 'sys');
+  else { const t = curTask(); print(`# Task loaded: ${t.title}${t.seed ? `  (variant #${t.seed})` : ''}\n# Your changes are graded live after every command${t.persist ? ' — and on a simulated reboot' : ''}.\n${M().sh && M().sh.user !== 'root' ? `# You are logged in as ${M().sh.user}.\n` : ''}\n`, 'sys'); }
+}
+function restoreTerm() { pending = null; buf = []; RH.promptOf(M()); const a = mode === 'practice' ? attempt(cur) : null; if (a && a.log) tout.innerHTML = a.log; else { tout.innerHTML = ''; banner(); } setPrompt(RH.promptOf(M())); updHost(); }
+function saveLog() { if (mode === 'practice' && att[cur]) att[cur].log = tout.innerHTML; }
+function updHost() { const s = M(); let h = 'localhost'; try { h = (RH._.readFile(s, '/etc/hostname') || 'localhost').trim() || 'localhost'; } catch (e) {} $('#thost').textContent = s.rescue ? `recovery shell — ${s.rescue.kind}` : `${s.sh ? s.sh.user : 'root'}@${h} — RHEL 10.0`; }
+function handle(res) {
+  if (res.clear) tout.innerHTML = '';
+  for (const o of res.out) print(o.s, o.t === 'e' ? 'e' : null);
+  if (res.rebooted) print('\n# VM rebooted — runtime-only changes are gone.\n\n', 'sys');
+  if (res.pending) { pending = res.pending; setPrompt(pending.ask.q.split('\n').pop(), pending.ask.secret); const head = pending.ask.q.split('\n').slice(0, -1).join('\n'); if (head) print(head + '\n'); }
+  else { pending = null; setPrompt(res.prompt || RH.promptOf(M())); }
+  if (res.edit) openEditor(res.edit);
+  updHost(); afterCommand();
+}
+function submitLine(val) {
+  const s = M();
+  if (pending) { print(pr.textContent + (pending.ask.secret ? '' : val) + '\n', 'p'); const p = pending; pending = null; handle(RH.answer(s, p, val)); return; }
+  print((buf.length ? '> ' : pr.textContent) + val + '\n', 'p');
+  buf.push(val); const full = buf.join('\n');
+  if (!s.rescue && RH.needsMore(full)) { setPrompt('> '); return; }
+  buf = [];
+  if (full.trim()) { hist.push(full.length > 400 ? full.split('\n')[0] : full); if (hist.length > 300) hist.shift(); store.set(KEY + '-hist', hist.slice(-120)); }
+  hi = -1; handle(RH.run(s, full));
+}
+tin.addEventListener('keydown', e => {
+  if (mode === 'exam' && (!exam || exam.submitted) && e.key === 'Enter') { e.preventDefault(); tin.value = ''; print(exam && exam.submitted ? '# The exam is over — retake it or go back to practice.\n' : '# Press “Start exam” first.\n', 'sys'); return; }
+  if (e.key === 'Enter') { e.preventDefault(); const v = tin.value; tin.value = ''; submitLine(v); return; }
+  if (e.key === 'Tab') { e.preventDefault(); if (pending || M().rescue) return; const r = RH.complete(M(), tin.value); if (!r.cands.length) return; if (r.cands.length === 1) tin.value = r.before + r.cands[0]; else if (r.common.length > r.word.length) tin.value = r.before + r.common; else { print(pr.textContent + tin.value + '\n', 'p'); print(r.cands.map(c => c.trim().split('/').filter(Boolean).pop() + (c.endsWith('/') ? '/' : '')).join('  ') + '\n', 'dim'); } return; }
+  if (e.key === 'ArrowUp' && !pending) { e.preventDefault(); if (!hist.length) return; if (hi === -1) { draft = tin.value; hi = hist.length; } hi = Math.max(0, hi - 1); tin.value = hist[hi]; return; }
+  if (e.key === 'ArrowDown' && !pending) { e.preventDefault(); if (hi === -1) return; hi++; if (hi >= hist.length) { hi = -1; tin.value = draft; } else tin.value = hist[hi]; return; }
+  if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { if (tin.selectionStart !== tin.selectionEnd) return; e.preventDefault(); print((buf.length ? '> ' : pr.textContent) + tin.value + '^C\n', 'p'); tin.value = ''; pending = null; buf = []; setPrompt(RH.promptOf(M())); return; }
+  if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); tout.innerHTML = ''; return; }
+  if (e.ctrlKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (pending && /at> $/.test(pr.textContent)) submitLine(''); else if (!pending && !tin.value) submitLine('exit'); return; }
+  if (e.ctrlKey && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); tin.value = ''; }
+});
+termEl.addEventListener('mouseup', () => { if (!window.getSelection().toString()) tin.focus(); });
+const guardExam = () => mode === 'exam' && (!exam || exam.submitted);
+$('#b-reboot').onclick = () => { if (guardExam()) return; tin.value = ''; const s = M(); pending = null; buf = []; if (s.sh && s.sh.user === 'root' && !s.rescue && !s.grubPause) submitLine('reboot'); else { print('\n', ''); handle(RH.hardReset(s, false)); } tin.focus(); };
+$('#b-grub').onclick = () => { if (guardExam()) return; tin.value = ''; pending = null; buf = []; handle(RH.hardReset(M(), true)); tin.focus(); };
+$('#b-reset').onclick = () => {
+  if (guardExam()) return;
+  if (mode === 'exam') { if (!confirmBtn($('#b-reset'), 'Really wipe the exam VM?')) return; exam.m = LAB.examMachine(exam.def); saveExam(); }
+  else { const a = attempt(cur); a.m = LAB.practiceMachine(a.task); a.log = null; a.start = Date.now(); a.awarded = false; }
+  tout.innerHTML = ''; banner(); setPrompt(RH.promptOf(M())); updHost(); afterCommand(); tin.focus();
+};
+function confirmBtn(b, q) { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; return true; } b.dataset.label = b.textContent; b.dataset.armed = 1; b.textContent = q; setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; } }, 3500); return false; }
+
+// ---------------- editor (CodeMirror + vim, textarea fallback) ----------------
+let edit = null, cm = null; const modal = $('#modal'), edMsg = $('#ed-msg'), edStat = $('#ed-stat'), edVim = $('#ed-vim');
+const hasCM = typeof CodeMirror !== 'undefined';
+edVim.checked = !!P.vim;
+if (hasCM) {
+  cm = CodeMirror.fromTextArea($('#ed-text'), { lineNumbers: true, keyMap: P.vim ? 'vim' : 'default', indentUnit: 4, tabSize: 4, indentWithTabs: true, lineWrapping: false, matchBrackets: true, mode: 'shell',
+    extraKeys: { 'Ctrl-S': () => edSave(), 'Ctrl-X': () => edSave(), 'Ctrl-O': () => edSave(), 'Cmd-S': () => edSave() } });
+  const V = CodeMirror.Vim;
+  V.defineEx('write', 'w', () => edWrite()); V.defineEx('wq', 'wq', () => edSave()); V.defineEx('xit', 'x', () => edSave());
+  V.defineEx('quit', 'q', (c, p) => { if (p && p.argString && p.argString.trim() === '!') { closeEditor(); return; } if (cm.getValue() !== edit.content && !edit.saved) setMsg('E37: No write since last change (add ! to override)'); else closeEditor(); });
+  V.map('ZZ', ':wq', 'normal');
+  cm.on('vim-mode-change', e => { edStat.textContent = e.mode === 'insert' ? '-- INSERT --' : e.mode === 'visual' ? '-- VISUAL --' : 'NORMAL — i to insert, Esc then :wq to save, :q! to quit'; });
+  edVim.onchange = () => { P.vim = edVim.checked; save(); cm.setOption('keyMap', P.vim ? 'vim' : 'default'); edStat.textContent = P.vim ? 'NORMAL — i to insert, Esc then :wq to save, :q! to quit' : 'Plain editing — Ctrl+S saves and quits'; cm.focus(); };
+} else { edVim.parentElement.style.display = 'none'; $('#ed-text').style.cssText = 'flex:1;background:#121212;color:#eaeaea;border:0;outline:0;resize:none;padding:12px 14px;font:14.5px/1.5 "Red Hat Mono",monospace'; $('#ed-text').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && /^[sxoSXO]$/.test(e.key)) { e.preventDefault(); edSave(); } }); }
+const edGet = () => cm ? cm.getValue() : $('#ed-text').value;
+const setMsg = (m, ok) => { edMsg.textContent = m || ''; edMsg.className = 'msg' + (ok ? ' okm' : ''); };
+function openEditor(ed) {
+  edit = Object.assign({}, ed); const kind = ed.kind === 'crontab' ? 'crontab' : ed.kind === 'sudoers' ? 'visudo' : ed.kind === 'grub' ? 'GRUB' : 'vim';
+  $('#ed-title').textContent = `${kind} — ${ed.path}${ed.isNew ? '  [New]' : ''}${ed.ro ? '  [read-only]' : ''}`;
+  $('#ed-save').textContent = ed.kind === 'grub' ? 'Boot (Ctrl+X)' : 'Save & quit'; $('#ed-quit').textContent = ed.kind === 'grub' ? 'Cancel (normal boot)' : 'Quit';
+  setMsg(ed.kind === 'grub' ? 'Edit the line that starts with "linux", then boot it. The change applies to this one boot only.' : '', true);
+  modal.classList.add('on');
+  if (cm) { cm.setOption('mode', /\.(conf|repo|cfg|timer|service|autofs)$|fstab|hosts|sudoers|grub|crontab|chrony|login\.defs/.test(ed.path + ' ' + ed.kind) ? 'properties' : 'shell'); cm.setValue(ed.content); cm.clearHistory(); setTimeout(() => { cm.refresh(); cm.focus(); if (ed.kind === 'grub') { const ln = ed.content.split('\n').findIndex(l => /^linux/.test(l)); cm.setCursor({ line: Math.max(0, ln), ch: 0 }); } }, 20); edStat.textContent = P.vim ? 'NORMAL — i to insert, Esc then :wq to save, :q! to quit' : 'Plain editing — Ctrl+S saves and quits'; }
+  else { $('#ed-text').value = ed.content; setTimeout(() => $('#ed-text').focus(), 20); edStat.textContent = 'Ctrl+S saves and quits'; }
+}
+function closeEditor(msg, cls, res) {
+  const wasGrub = edit && edit.kind === 'grub' && !(res && res.ok); modal.classList.remove('on'); edit = null;
+  if (msg) print(msg + '\n', cls);
+  if (wasGrub) { print(RH.grubCancel(M())); print('\n# VM booted normally.\n\n', 'sys'); }
+  if (res && res.rebooted) print('\n', '');
+  pending = null; setPrompt(RH.promptOf(M())); updHost(); tin.focus(); afterCommand();
+}
+function edWrite() { const r = RH.saveEdit(M(), edit, edGet()); setMsg(r.msg, r.ok); if (r.ok) { edit.content = edGet(); edit.saved = true; } return r; }
+function edSave() { if (!edit) return; const r = RH.saveEdit(M(), edit, edGet()); if (r.ok) closeEditor(r.msg, edit.kind === 'grub' ? null : 'dim', r); else setMsg(r.msg); }
+$('#ed-save').onclick = edSave; $('#ed-quit').onclick = () => closeEditor();
+
+// ---------------- grading, scoring, spaced repetition ----------------
+let lastGrade = null;
+function afterCommand() { if (mode === 'exam') { saveExam(); return; } const a = attempt(cur); lastGrade = RH.grade(a.m, a.task); renderChecks(); if (lastGrade.pass && !a.awarded) award(a); }
+function isDue(id) { const r = P.srs[id]; return !!(r && P.done[id] && r.due <= Date.now()); }
+function award(a) {
+  a.awarded = true; const t = a.task, id = t.id; const first = !P.done[id]; const due = isDue(id);
+  const secs = (Date.now() - a.start) / 1000; const clean = !a.sol && a.hints === 0;
+  let base = first ? t.xp : due ? Math.round(t.xp * 0.5) : 0;
+  let xp = a.sol ? 0 : Math.max(Math.round(base * 0.25), Math.round(base * (1 - 0.25 * a.hints))); if (!base) xp = 0;
+  const fast = clean && secs <= par(t); const bonus = fast && xp ? Math.round(xp * 0.2) : 0; xp += bonus;
+  if (first) P.done[id] = { xp, assisted: a.sol, at: Date.now() };
+  const r = P.srs[id] || { box: 0 }; r.box = clean ? Math.min(r.box + (first || due ? 1 : 0), INTERVALS.length - 1) : a.sol ? 0 : Math.max(0, r.box - 1); r.due = Date.now() + INTERVALS[r.box] * DAY; P.srs[id] = r;
+  if (!a.sol) P.times[id] = Math.min(P.times[id] || Infinity, Math.round(secs));
+  P.xp += xp; P.streak = a.sol ? 0 : P.streak + 1; P.best = Math.max(P.best, P.streak); save();
+  const why = first ? '' : due ? 'review' : 'practice run';
+  toast(xp ? `${due && !first ? 'Review done' : 'Task complete'} <b>+${xp} XP</b>${bonus ? ' · speed bonus' : ''}${P.streak > 1 ? ` · streak ${P.streak}` : ''}` : `Task complete <span>${a.sol ? '(solution viewed — no XP)' : '(' + why + ' — no XP)'}</span>`);
+  print(`\n✔ ${t.title}: all checks passed in ${fmt(secs)}${xp ? ` (+${xp} XP)` : ''}. Next review in ${INTERVALS[r.box] < 1 ? 'a few hours' : INTERVALS[r.box] + ' day' + (INTERVALS[r.box] > 1 ? 's' : '')}.\n\n`, 'ok');
+  renderStats(); renderRail(); renderSheet();
+}
+let toastT; function toast(html) { const el = $('#toast'); el.innerHTML = html; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2800); }
+function level() { const i = Math.min(LEVELS.length - 1, Math.floor(P.xp / 120)); return { name: LEVELS[i], pct: i === LEVELS.length - 1 ? 100 : (P.xp % 120) / 1.2 }; }
+
+// ---------------- rendering ----------------
+function renderStats() {
+  const el = $('#stats');
+  if (mode === 'exam' && exam && !exam.submitted) { el.innerHTML = `<div class="stat"><b>${exam.def.ids.length}</b>tasks</div><div class="timer" id="timer">--:--</div><button class="btn pri" id="b-submit">Submit exam</button>`; $('#b-submit').onclick = e => { if (confirmBtn(e.currentTarget, 'Submit now?')) submitExam(); }; tick(); return; }
+  const L = level(); const done = Object.keys(P.done).length; const due = META.filter(t => isDue(t.id)).length;
+  el.innerHTML = `<div class="lvl"><strong>${esc(L.name)}</strong><div class="bar"><i style="width:${L.pct}%"></i></div></div><div class="stat"><b>${P.xp}</b>XP</div><div class="stat"><b>${done}/${META.length}</b>tasks</div><div class="stat"><b>${due}</b>to review</div><div class="stat"><b>${P.streak}</b>streak</div>`;
+}
+function row(t, label) { const d = P.done[t.id]; const due = isDue(t.id); return `<button class="trow" data-id="${t.id}" aria-current="${t.id === cur}"><span class="dot ${d ? (d.assisted ? 'asst' : 'done') : ''}">${d ? '✓' : ''}</span><span>${esc(label || t.title)}</span>${due ? '<span class="due">review</span>' : ''}<span class="xp">${t.xp}</span></button>`; }
+function renderRail() {
+  const rail = $('#rail'); const pick = $('#picker');
+  if (mode === 'exam') {
+    const def = exam ? exam.def : examView;
+    rail.innerHTML = `<div class="grp"><h3><span>${esc(def.title)}</span><span>${def.ids.length} tasks</span></h3>` + def.ids.map((id, i) => exam ? `<button class="trow" data-id="${id}" aria-current="${id === cur}"><span class="dot">${i + 1}</span><span>${esc(metaOf(id).title)}</span>${exam.submitted ? `<span class="xp">${exam.results[id].pass ? '✓' : '✗'}</span>` : ''}</button>` : `<div class="trow"><span class="dot">${i + 1}</span><span>${esc(metaOf(id).cat)}</span></div>`).join('') + '</div>';
+    pick.innerHTML = exam ? def.ids.map((id, i) => `<option value="${id}"${id === cur ? ' selected' : ''}>${i + 1}. ${esc(metaOf(id).title)}</option>`).join('') : '';
+  } else {
+    const hide = !!P.hideDone; const dueL = META.filter(t => isDue(t.id));
+    rail.innerHTML = `<div class="tools"><button class="btn" id="b-rand">Random task</button><button class="btn ghost" id="b-hide" aria-pressed="${hide}">${hide ? 'Show' : 'Hide'} completed</button></div>`
+      + (dueL.length ? `<div class="grp review"><h3><span>Due for review</span><span>${dueL.length}</span></h3>${dueL.map(t => row(t)).join('')}</div>` : '')
+      + CATS.map(c => { const ts = META.filter(t => t.cat === c); const d = ts.filter(t => P.done[t.id]).length; return `<div class="grp"><h3><span>${esc(c)}</span><span>${d}/${ts.length}</span></h3><div class="bar"><i style="width:${d / ts.length * 100}%"></i></div>` + ts.filter(t => !hide || !P.done[t.id] || t.id === cur || isDue(t.id)).map(t => row(t)).join('') + '</div>'; }).join('')
+      + `<p class="small" style="margin-top:16px">Unofficial study aid — not affiliated with Red Hat. Covers the published RHEL 10 EX200 objectives; the shell is simulated in your browser. Finished tasks come back for review on a spaced schedule.</p>`;
+    pick.innerHTML = CATS.map(c => `<optgroup label="${esc(c)}">` + META.filter(t => t.cat === c).map(t => `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${P.done[t.id] ? '✓ ' : ''}${esc(t.title)}${isDue(t.id) ? ' (review)' : ''}</option>`).join('') + '</optgroup>').join('');
+    $('#b-rand').onclick = () => { const left = META.filter(t => (!P.done[t.id] || isDue(t.id)) && t.id !== cur); const pool = left.length ? left : META; go(pool[Math.floor(Math.random() * pool.length)].id); };
+    $('#b-hide').onclick = () => { P.hideDone = !P.hideDone; save(); renderRail(); };
+  }
+  rail.querySelectorAll('button.trow').forEach(b => b.onclick = () => go(b.dataset.id));
+}
+$('#picker').onchange = e => go(e.target.value);
+const DIFF = ['', 'Warm-up', 'Exam-level', 'Tricky'];
+function renderChecks() {
+  const box = $('#checks'); if (!box || !lastGrade) return; const t = curTask();
+  box.innerHTML = lastGrade.items.map(i => { const ok = i.live && i.boot !== false; return `<li class="${ok ? 'pass' : ''}"><span>${esc(i.label)}</span><span class="pills"><span class="pill ${i.live ? 'y' : ''}" title="Right now">now ${i.live ? '✓' : '·'}</span>${t.persist ? `<span class="pill ${i.boot ? 'y' : ''}" title="After a simulated reboot">boot ${i.boot ? '✓' : '·'}</span>` : ''}</span></li>`; }).join('') + (lastGrade.bootErrs.length ? `<li><span style="color:var(--red-ink)"><b>A reboot would fail:</b> ${esc(lastGrade.bootErrs.join(' · '))}</span></li>` : '');
+  const cb = $('#coachbox'); if (cb && cb.dataset.open) renderCoach();
+}
+function renderCoach() { const cb = $('#coachbox'); if (!cb) return; const a = attempt(cur); const tips = RH.coach(a.m, a.task); cb.innerHTML = tips.length ? `<ul class="coach">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : `<p class="small">${lastGrade && lastGrade.pass ? 'Nothing to flag — all checks pass.' : 'No common mistakes spotted in the machine state. Re-read the task wording and compare it with the unchecked lines above.'}</p>`; }
+function renderSheet() {
+  const sh = $('#sheet');
+  if (mode === 'exam' && exam && exam.submitted) return renderResults();
+  if (mode === 'exam' && !exam) return renderExamIntro();
+  const t = curTask(); const d = P.done[cur];
+  const idx = mode === 'exam' ? exam.def.ids.indexOf(cur) + 1 : null;
+  const a = mode === 'practice' ? attempt(cur) : null;
+  sh.innerHTML = `
+    <div class="meta">${idx ? `<span class="chip red">Task ${idx} of ${exam.def.ids.length}</span>` : `<span class="chip">${esc(t.cat)}</span><span class="chip">${DIFF[t.diff]}</span><span class="chip">${t.xp} XP</span><span class="chip">${t.seed ? 'Variant #' + t.seed : 'Classic'}</span>`}${t.persist ? '<span class="chip red">Must survive reboot</span>' : ''}${!idx && isDue(cur) ? '<span class="chip red">Review due</span>' : ''}</div>
+    <h2>${esc(t.title)}</h2>
+    <div class="desc">${t.desc}</div>
+    ${mode === 'practice' ? `
+      <div class="clock" id="clock"></div>
+      ${a.awarded ? `<div class="banner win"><span class="grow">Solved${d && d.assisted ? ' (with the solution)' : ''}</span><button class="btn" id="b-again">New variant</button><button class="btn" id="b-next">Next →</button></div>` : ''}
+      <div class="sec"><h4>Grader checklist</h4><ul class="checks" id="checks"></ul><p class="legend">“now” = live machine · “boot” = state after a simulated reboot. Checks update after every command.</p></div>
+      <div class="sec"><h4>Stuck?</h4>${t.hints.slice(0, a.hints).map(x => `<p class="hint">${esc(x)}</p>`).join('')}
+        <div class="actions"><button class="btn" id="b-coach">Why is it failing?</button>${a.hints < t.hints.length ? `<button class="btn" id="b-hint">${a.hints ? 'Another hint' : 'Hint'} <span class="small">(−25% XP)</span></button>` : ''}${a.sol ? '' : `<button class="btn" id="b-sol">Solution</button>`}${a.awarded ? '' : `<button class="btn" id="b-var" title="Same skill, different names and numbers">New variant</button>`}</div>
+        <div id="coachbox" style="margin-top:10px"></div></div>
+      ${a.sol ? `<div class="sec"><div class="solhead"><h4 style="margin:0">One possible solution</h4><button class="btn" id="b-copy">Copy</button></div><pre class="sol">${esc(t.sol.join('\n'))}</pre><p class="small">Any method that produces the same end state passes — the grader inspects the machine, not your commands.</p></div>` : ''}
+    ` : `<p class="small">Hints, coaching and live grading are off during the exam. Do the work, verify it yourself, then submit from the top bar.</p>`}`;
+  if (mode !== 'practice') return;
+  renderChecks(); tickClock();
+  const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
+  on('#b-coach', () => { const cb = $('#coachbox'); cb.dataset.open = 1; renderCoach(); });
+  on('#b-hint', () => { a.hints++; renderSheet(); });
+  on('#b-sol', e => { if (!a.awarded && !confirmBtn(e.currentTarget, 'Forfeit XP & show?')) return; a.sol = true; renderSheet(); });
+  on('#b-copy', e => { const b = e.currentTarget; navigator.clipboard.writeText(t.sol.join('\n')).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Select & copy'; }); });
+  const reroll = () => { saveLog(); attempt(cur, true); restoreTerm(); renderSheet(); afterCommand(); tin.focus(); };
+  on('#b-var', e => { if (!confirmBtn(e.currentTarget, 'New VM + variant?')) return; reroll(); });
+  on('#b-again', reroll);
+  on('#b-next', () => { const due = META.filter(x => isDue(x.id) && x.id !== cur); const i = META.findIndex(x => x.id === cur); const nxt = due[0] || META.slice(i + 1).concat(META.slice(0, i)).find(x => !P.done[x.id]) || META[(i + 1) % META.length]; go(nxt.id); });
+}
+function tickClock() { const el = $('#clock'); if (!el || mode !== 'practice') return; const a = attempt(cur); const t = a.task; const secs = (Date.now() - a.start) / 1000; const pr = par(t); const best = P.times[cur]; el.innerHTML = `<span>⏱ <b class="${a.awarded ? '' : secs <= pr ? 'under' : 'over'}">${a.awarded ? 'done' : fmt(secs)}</b></span><span>par <b>${fmt(pr)}</b></span>${best != null ? `<span>best <b>${fmt(best)}</b></span>` : ''}<span class="small">beat par with no hints for +20% XP</span>`; }
+function go(id) { if (id === cur && mode !== 'exam') return; saveLog(); cur = id; if (mode === 'practice') { try { history.replaceState(null, '', '#' + id); } catch (e) {} } renderRail(); renderSheet(); if (mode === 'practice') { restoreTerm(); afterCommand(); } tin.focus(); }
+
+// ---------------- exam mode ----------------
+function saveExam() { if (exam) store.set(KEY + '-exam', { def: exam.def, end: exam.end, m: RH.serialize(exam.m), submitted: exam.submitted, results: exam.results, score: exam.score }); }
+function renderExamIntro() {
+  const def = examView; const best = P.exams[def.random ? 'random' : def.id];
+  $('#sheet').innerHTML = `<div class="intro"><span class="chip red" style="justify-self:start">${def.ids.length} tasks · ${def.minutes} minutes</span><h2>${esc(def.title)}</h2>
+  <p class="desc">One shared RHEL 10 server, like the real EX200. ${def.random ? 'Tasks, names and numbers are randomised every time. ' : ''}Tasks build on each other${def.repos ? '' : ' — <b>start by configuring the repositories</b>, other tasks need them'}. There are no hints and no live checks. When you submit (or time runs out), the VM is rebooted and every task is graded; you need <b>210 / 300</b> to pass.</p>
+  <p class="desc">Careful with <code>/etc/fstab</code> — a bad line means an unbootable server, and every task that must survive a reboot fails.</p>
+  ${best != null ? `<p class="small">Your best${def.random ? ' random-exam' : ''} score: ${best} / 300</p>` : ''}
+  <div class="actions"><button class="btn pri" id="b-start">Start exam</button>${def.random ? '<button class="btn" id="b-shuffle">Shuffle again</button>' : ''}</div></div>`;
+  $('#b-start').onclick = () => startExam(def);
+  const sh = $('#b-shuffle'); if (sh) sh.onclick = () => { examView = LAB.randomExam(1 + Math.floor(Math.random() * 99999)); renderAll(); };
+}
+function startExam(def) { exam = { def, tasks: LAB.examTasks(def), m: LAB.examMachine(def), end: Date.now() + def.minutes * 60000, submitted: false, results: null }; cur = def.ids[0]; saveExam(); tout.innerHTML = ''; banner(); setPrompt(RH.promptOf(exam.m)); updHost(); renderAll(); tin.focus(); }
+function tick() { const el = $('#timer'); if (!exam || exam.submitted || !el) return; const ms = exam.end - Date.now(); if (ms <= 0) { submitExam(); return; } const m = Math.floor(ms / 60000), sec = Math.floor(ms / 1000) % 60; el.textContent = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(sec).padStart(2, '0')}`; el.classList.toggle('low', ms < 10 * 60000); }
+setInterval(() => { tick(); tickClock(); }, 1000);
+function submitExam() {
+  if (!exam || exam.submitted) return; const res = {}; let pts = 0, tot = 0; const b = RH.clone(exam.m); exam.bootErrs = RH.boot(b);
+  for (const t of exam.tasks) { const g = RH.grade(exam.m, t); res[t.id] = { pass: g.pass, items: g.items }; tot += t.xp; if (g.pass) pts += t.xp; }
+  exam.coach = RH.coach(exam.m, null); exam.submitted = true; exam.results = res; exam.score = Math.round(pts / tot * 300);
+  const k = exam.def.random ? 'random' : exam.def.id; P.exams[k] = Math.max(P.exams[k] || 0, exam.score); save(); saveExam();
+  print('\n# Exam submitted. The server was rebooted and graded.\n', 'sys'); renderAll();
+}
+function renderResults() {
+  const ok = exam.score >= 210; const ids = exam.def.ids;
+  $('#sheet').innerHTML = `<div class="meta"><span class="chip red">${esc(exam.def.title)} — results</span></div>
+    <div class="score">${exam.score}<small> / 300</small></div>
+    <div class="banner ${ok ? 'win' : 'bad'}"><span class="grow">${ok ? 'Pass — that is an RHCSA-level score.' : 'Below the 210 pass mark. Review the red tasks.'}</span></div>
+    ${exam.bootErrs && exam.bootErrs.length ? `<div class="banner bad">The server did not boot cleanly: ${esc(exam.bootErrs.join(' · '))}</div>` : ''}
+    ${exam.coach && exam.coach.length ? `<div class="sec"><h4>What the grader noticed on your server</h4><ul class="coach">${exam.coach.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+    <div class="reslist">${ids.map((id, i) => { const t = exam.tasks.find(x => x.id === id), g = exam.results[id]; return `<details class="${g.pass ? 'pass' : ''}"><summary>${i + 1}. ${esc(t.title)}<span class="small" style="margin-left:auto">${t.xp} pts</span></summary><ul class="checks" style="margin-top:8px">${g.items.map(x => `<li class="${x.live && x.boot !== false ? 'pass' : ''}"><span>${esc(x.label)}</span><span class="pills"><span class="pill ${x.live ? 'y' : ''}">now ${x.live ? '✓' : '·'}</span>${x.boot !== null ? `<span class="pill ${x.boot ? 'y' : ''}">boot ${x.boot ? '✓' : '·'}</span>` : ''}</span></li>`).join('')}</ul><pre class="sol" style="margin-top:8px">${esc(t.sol.join('\n'))}</pre></details>`; }).join('')}</div>
+    <div class="actions"><button class="btn pri" id="b-again">${exam.def.random ? 'New random exam' : 'Retake ' + esc(exam.def.title)}</button><button class="btn" id="b-prac">Back to practice</button></div>`;
+  $('#b-again').onclick = () => { const d = exam.def.random ? LAB.randomExam(1 + Math.floor(Math.random() * 99999)) : exam.def; exam = null; store.set(KEY + '-exam', null); examView = d; renderAll(); };
+  $('#b-prac').onclick = () => setMode('practice');
+}
+function setMode(m) {
+  saveLog();
+  ['practice', 'mock-a', 'mock-b', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m)));
+  if (m === 'practice') { mode = 'practice'; examView = null; if (exam && exam.submitted) { exam = null; store.set(KEY + '-exam', null); } const h = location.hash.slice(1); if (metaOf(h)) cur = h; else if (!metaOf(cur)) cur = META[0].id; restoreTerm(); renderAll(); afterCommand(); return; }
+  mode = 'exam';
+  const want = m === 'random' ? null : LAB.EXAMS.find(e => e.id === m);
+  const same = d => want ? d.id === want.id : !!d.random;
+  if (exam && !same(exam.def)) exam = exam.submitted ? null : exam;
+  if (exam && !same(exam.def)) { examView = exam.def; m = exam.def.random ? 'random' : exam.def.id; ['practice', 'mock-a', 'mock-b', 'random'].forEach(k => $('#m-' + k).setAttribute('aria-pressed', String(k === m))); toast('Finish or submit the running exam first'); }
+  if (!exam) { const saved = store.get(KEY + '-exam', null); if (saved && saved.def && same(saved.def) && saved.m && !saved.submitted) { const mm = RH.deserialize(saved.m); if (mm) exam = { def: saved.def, tasks: LAB.examTasks(saved.def), m: mm, end: saved.end, submitted: false, results: null }; } }
+  if (exam) { examView = exam.def; cur = exam.def.ids.includes(cur) ? cur : exam.def.ids[0]; tout.innerHTML = ''; banner(); print('# (resumed)\n\n', 'dim'); setPrompt(RH.promptOf(exam.m)); updHost(); }
+  else { examView = want || LAB.randomExam(1 + Math.floor(Math.random() * 99999)); tout.innerHTML = ''; print('# Start the exam from the panel on the right.\n', 'sys'); setPrompt(''); }
+  renderAll();
+}
+function renderAll() { renderStats(); renderRail(); renderSheet(); }
+$('#m-practice').onclick = () => setMode('practice'); $('#m-mock-a').onclick = () => setMode('mock-a'); $('#m-mock-b').onclick = () => setMode('mock-b'); $('#m-random').onclick = () => setMode('random');
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (mode === 'practice' && metaOf(h) && h !== cur) go(h); });
+
+
+// ---------------- draggable / dockable terminal ----------------
+{
+  const tw = $('#termwrap'), slot = $('#termslot'), bar = $('#tbar');
+  const T = Object.assign({ float: false }, P.term || {});
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const small = () => innerWidth <= 820;
+  const persist = () => { P.term = { float: T.float, x: T.x, y: T.y, w: T.w, h: T.h }; save(); };
+  function apply() {
+    if (T.float && !small()) {
+      tw.classList.add('floating'); slot.classList.add('empty');
+      const w = clamp(T.w || 720, 420, innerWidth - 16), h = clamp(T.h || 480, 260, innerHeight - 16);
+      T.x = clamp(T.x == null ? innerWidth - w - 24 : T.x, 8, innerWidth - w - 8); T.y = clamp(T.y == null ? 80 : T.y, 8, innerHeight - 48);
+      Object.assign(tw.style, { width: w + 'px', height: h + 'px', left: T.x + 'px', top: T.y + 'px' }); $('#b-dock').textContent = 'Dock';
+    } else { tw.classList.remove('floating'); slot.classList.remove('empty'); tw.removeAttribute('style'); $('#b-dock').textContent = 'Pop out'; }
+    requestAnimationFrame(() => { termEl.scrollTop = termEl.scrollHeight; });
+  }
+  const dock = () => { T.float = false; apply(); persist(); tin.focus(); };
+  const undock = (r) => { r = r || tw.getBoundingClientRect(); T.float = true; T.w = r.width; T.h = Math.min(r.height, innerHeight - 100); T.x = r.left + 24; T.y = Math.max(70, r.top + 24); apply(); persist(); tin.focus(); };
+  $('#b-dock').onclick = () => T.float ? dock() : undock();
+  $('#b-dock2').onclick = dock;
+  bar.addEventListener('dblclick', e => { if (e.target.closest('button,select,label')) return; if (T.float) dock(); });
+  let drag = null;
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || small() || e.target.closest('button,select,label,input')) return;
+    e.preventDefault();
+    if (!T.float) { const r = tw.getBoundingClientRect(); T.float = true; T.w = Math.min(r.width, 820); T.h = Math.min(r.height, 560); T.x = clamp(e.clientX - T.w / 2, 8, innerWidth - T.w - 8); T.y = r.top; apply(); }
+    drag = { ox: e.clientX - T.x, oy: e.clientY - T.y, id: e.pointerId }; tw.classList.add('dragging'); bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!drag) return; const w = tw.offsetWidth;
+    T.x = clamp(e.clientX - drag.ox, 8 - w + 120, innerWidth - 120); T.y = clamp(e.clientY - drag.oy, 8, innerHeight - 48);
+    tw.style.left = T.x + 'px'; tw.style.top = T.y + 'px';
+    const r = slot.getBoundingClientRect(); const over = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.top + 80;
+    $('#ghostslot').style.borderColor = over ? 'var(--foreground)' : '';
+  });
+  const end = e => {
+    if (!drag) return; tw.classList.remove('dragging'); try { bar.releasePointerCapture(drag.id); } catch (x) {} drag = null; $('#ghostslot').style.borderColor = '';
+    const r = slot.getBoundingClientRect(); if (e && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.top + 80) return dock();
+    persist(); tin.focus();
+  };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  let rt; new ResizeObserver(() => { if (!T.float || drag) return; clearTimeout(rt); rt = setTimeout(() => { T.w = tw.offsetWidth; T.h = tw.offsetHeight; persist(); }, 200); }).observe(tw);
+  addEventListener('resize', apply);
+  apply();
+}
+
+// ---------------- start ----------------
+{ const h = location.hash.slice(1); if (metaOf(h)) cur = h; else { const due = META.find(t => isDue(t.id)); const nd = META.find(t => !P.done[t.id]); cur = (due || nd || META[0]).id; } }
+restoreTerm(); renderAll(); afterCommand(); tin.focus();
+}
+</script>
+</body>
+</html>
