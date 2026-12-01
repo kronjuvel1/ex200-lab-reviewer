@@ -1,6 +1,6 @@
 {
   "name": "rhcsa10-lab",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Browser-based RHCSA (EX200, RHEL 10) practice lab with a simulated RHEL 10 server and state-based grading",
   "license": "MIT",
   "author": "Roberto M. Santos",
