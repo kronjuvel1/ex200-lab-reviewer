@@ -8,7 +8,7 @@ const CMP_BLOCK = s => CMP_DEVS(s).concat(CMP_LVPATHS(s), Object.keys(s.lvs).map
 const CMP_UNITS = (s, filt) => { const names = new Set(Object.keys(SVC_DESC).concat(Object.keys(s.svc))); for (const f of get(s, '/etc/systemd/system') ? children(s, '/etc/systemd/system') : []) if (/\.(service|timer|socket)$/.test(f)) names.add(f.replace(/\.service$/, '')); return [...names].filter(n => !filt || filt(s.svc[n] || { en: false, act: false })).map(n => /\.(timer|socket|target|mount|path)$/.test(n) ? n : n + '.service'); };
 const CMP_TARGETS = ['multi-user.target', 'graphical.target', 'rescue.target', 'emergency.target', 'default.target', 'reboot.target', 'poweroff.target'];
 const CMP_CONS = s => Object.keys(s.nm.cons);
-const CMP_HOSTS = s => [...new Set(hostsEntries(s).map(e => e[0]).concat(Object.keys(DNS), [curHostname(s), 'localhost']))];
+const CMP_HOSTS = s => [...new Set(hostsEntries(s).map(e => e[0]).concat(Object.keys(DNS), s.peerName ? [] : Object.keys(PEERS), [curHostname(s), 'localhost']))];
 const CMP_SHELLS = s => linesOf(tryRead(s, '/etc/shells') || '/bin/bash\n/bin/sh\n/sbin/nologin\n').filter(l => l && l[0] !== '#');
 const CMP_SIGS = ['HUP', 'INT', 'QUIT', 'KILL', 'TERM', 'CONT', 'STOP', 'USR1', 'USR2'];
 const CMP_FSTYPES = ['xfs', 'ext4', 'ext3', 'vfat', 'nfs', 'nfs4', 'swap', 'tmpfs', 'iso9660', 'auto'];

@@ -90,6 +90,7 @@ kbd{font:500 11px var(--mono);border:1px solid var(--term-border);background:#18
 .tbar .lights{display:flex;gap:6px}.tbar .lights i{width:11px;height:11px;border-radius:50%;background:#3f3f46}
 .tbar .lights i:nth-child(1){background:#ef4444}.tbar .lights i:nth-child(2){background:#eab308}.tbar .lights i:nth-child(3){background:#22c55e}
 .tbar .host{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+.termwrap.remote .tbar .host{color:#f0b429}
 .tbar .grip{color:#52525b;font-size:13px;letter-spacing:-1px}
 .tbar button{background:transparent;border:1px solid var(--term-border);color:#d4d4d8;border-radius:6px;padding:0 9px;height:26px;font:500 12px var(--sans);cursor:pointer}
 .tbar button:hover{background:#27272a;color:#fff}
@@ -322,3 +323,30 @@ kbd{font:500 11px var(--mono);border:1px solid var(--term-border);background:#18
 .nt-msg{white-space:pre-wrap}
 .nt-pop{position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,20,60,.25)}
 .termwrap:not(.floating){position:relative}
+/* ---------- readiness dialog, exam conditions ---------- */
+#dlg{z-index:60}
+.dialog.prog{width:min(760px,100%);gap:14px}
+.rhead{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.rbig{display:grid;place-items:center;width:84px;height:84px;border-radius:50%;border:6px solid var(--muted);text-align:center;line-height:1.1;flex:none}
+.rbig b{font:600 21px var(--sans);letter-spacing:-.02em}.rbig span{font-size:11px;color:var(--muted-fg)}
+.rbig.good{border-color:var(--success)}.rbig.mid{border-color:var(--warn)}.rbig.low{border-color:var(--destructive)}
+.rexams{display:grid;gap:6px}.rexams>div{display:flex;flex-wrap:wrap;gap:6px}
+.chip.okc{color:var(--success);border-color:var(--success-border);background:var(--success-bg)}
+.focus{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px}
+.focus h4{margin:0;font:600 12.5px var(--sans);color:var(--muted-fg)}
+.frow{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr) auto;gap:10px;align-items:center;font-size:13px}
+.fcat b{font-weight:600;margin-left:4px}
+.rtable{display:grid;border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:13px}
+.rrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.1fr) 52px minmax(0,.9fr) minmax(0,1.2fr);gap:10px;align-items:center;padding:7px 12px;border-top:1px solid var(--border)}
+.rrow:first-child{border-top:0}.rrow.rh{background:var(--muted);font-weight:600;font-size:12px;color:var(--muted-fg)}
+.rrow i.small{font-style:normal}
+.rbar{display:flex;align-items:center;gap:8px}.rbar .bar{flex:1}.rbar b{font-weight:600;min-width:36px;text-align:right}
+.rbar.good .bar i{background:var(--success)}.rbar.mid .bar i{background:var(--warn)}.rbar.low .bar i{background:var(--destructive)}
+.progfoot{border-top:1px solid var(--border);padding-top:12px}.progfoot .dlg-actions{margin-top:8px}
+.btn .ic{flex:none}
+.xhide{padding:10px 12px;border:1px dashed var(--border);border-radius:8px}
+.xnote{margin:0 0 6px}
+.toolbar .switch{margin-right:4px}
+@media(max-width:600px){.rrow{grid-template-columns:minmax(0,1fr) auto auto;}.rrow>:nth-child(3),.rrow>:nth-child(4){display:none}.frow{grid-template-columns:1fr auto}.frow .small{display:none}}
+#prog-body{display:grid;gap:14px}
+@media(max-width:1600px) and (min-width:821px){.brand>span{display:none}}

@@ -8,10 +8,11 @@ function finishRun(s, io, r) {
   if (r && r.tui) res.tui = r.tui;
   if (r && r.clear) res.clear = true;
   if (r && r.rebooted) res.rebooted = true;
-  res.prompt = promptOf(s); return res;
+  res.prompt = promptOf(termOf(s)); return res;
 }
 function handleExit(s, io, x) {
   const e = s.sh;
+  if (s.peerName && !e.stack.length) { s.disconnect = true; io.out.push({ t: 'o', s: 'logout\n' }); return; }
   if (e.stack.length) { const st = e.stack.pop(); Object.assign(e, st); io.out.push({ t: 'o', s: 'logout\n' }); }
   else io.out.push({ t: 'o', s: 'logout\n(You are already the top-level root shell — the simulator keeps you logged in.)\n' });
 }
@@ -21,7 +22,7 @@ function run(s, text) {
   if (!s.sh) s.sh = freshShell(s);
   const t = text.replace(/\s+$/, '');
   if (t.trim()) { s.hist.push(t.split('\n')[0] + (t.includes('\n') ? ' …' : '')); if (s.hist.length > 500) s.hist.shift(); }
-  try { const r = execText(s, s.sh, t, io); return finishRun(s, io, r); }
+  try { const r = execText(s, s.sh, t, io); if (r && (r.ask || r.edit || r.tui)) { io.out.push(...toOut(r)); r.o = ''; r.e = ''; } return finishRun(s, io, r); }
   catch (x) {
     if (x instanceof ExitSig) { handleExit(s, io, x); return finishRun(s, io, null); }
     if (x instanceof RetSig) return finishRun(s, io, { code: x.code });
@@ -70,7 +71,7 @@ function mkH(s) {
     mountAt: mp => s.mounts.find(m => m.mp === mp), fstab: () => fstabEntries(s), access: (u, p, w) => canAccess(s, u, get(s, p), w), sudo: u => sudoRule(s, u),
     cron: u => s.cron[u], resolve: h => resolveHost(s, h), host: () => curHostname(s), staticHost: () => (tryRead(s, '/etc/hostname') || '').trim(), keyAuth: (a, b) => sshKeyAuth(s, a, b), journalConf: () => journalConf(s),
     files: (dir) => Object.keys(s.fs).filter(k => k.startsWith(dir + '/') && lget(s, k).t === 'f'), partsOf: d => (s.disks[d] ? s.disks[d].parts.map(p => ({ dev: partDev(d, p.n), size: p.end - p.start, type: p.type })) : []), bsize: d => bsize(s, canon(s, d)),
-    seport: (p) => sePortHas(s, 'http_port_t', p), autofs: p => autofsResolve(s, p), repos: () => activeRepos(s),
+    seport: (p) => sePortHas(s, 'http_port_t', p), peer: n => (s.peers && s.peers[n] ? mkH(s.peers[n]) : null), keyAuthTo: (from, n, to) => !!(s.peers && s.peers[n]) && keyAuthX(s, from, s.peers[n], to), autofs: p => autofsResolve(s, p), repos: () => activeRepos(s),
     run: (line, asUser) => { const c2 = clone(s); c2.sh = freshShell(c2); if (asUser && asUser !== 'root') { const U = c2.users[asUser]; Object.assign(c2.sh, { user: asUser, home: U.home, cwd: U.home, uid: U.uid }); } const r = run(c2, line); return { out: r.out.map(x => x.s).join(''), stdout: r.out.filter(x => x.t === 'o').map(x => x.s).join(''), code: r.code, s: c2 }; },
   };
   return H;
@@ -79,7 +80,7 @@ function grade(s, task) {
   const doCheck = (m) => { try { return task.check(m, mkH(m)); } catch (e) { return [['Checker could not evaluate the machine (' + e.message + ')', false]]; } };
   const live = doCheck(clone(s));
   let after = null, bootErrs = [];
-  if (task.persist) { const b = clone(s); bootErrs = boot(b); after = doCheck(b); }
+  if (task.persist) { const b = clone(s); bootErrs = boot(b); if (b.peers) for (const n in b.peers) bootErrs = bootErrs.concat(boot(b.peers[n]).map(e => n + ': ' + e)); after = doCheck(b); }
   const items = live.map((it, i) => ({ label: it[0], live: !!it[1], boot: after ? !!(after[i] && after[i][1]) : null }));
   const pass = items.every(x => x.live && x.boot !== false) && !bootErrs.length;
   return { items, bootErrs, pass };

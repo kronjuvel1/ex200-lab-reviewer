@@ -86,12 +86,17 @@ const PKGS = {
   nginx: ['AppStream', '1.26.3-1.el10', 'A high performance web server and reverse proxy server'], php: ['AppStream', '8.3.15-1.el10', 'PHP scripting language'], cockpit: ['BaseOS', '334-1.el10', 'Web Console for Linux servers'],
   zip: ['BaseOS', '3.0-43.el10', 'A file compression and packaging utility'], unzip: ['BaseOS', '6.0-66.el10', 'A utility for unpacking zip files'], rsync: ['BaseOS', '3.4.1-2.el10', 'A program for synchronizing files over a network'],
   'stress-ng': ['AppStream', '0.18.06-1.el10', 'Stress test a computer system in various ways'], 'bind-utils': ['AppStream', '9.18.33-2.el10', 'Utilities for querying DNS name servers'], 'nmap-ncat': ['AppStream', '7.92-3.el10', "Nmap's Netcat replacement"],
-  'setools-console': ['AppStream', '4.5.1-3.el10', 'Policy analysis command-line tools for SELinux'], 'setroubleshoot-server': ['AppStream', '3.3.35-1.el10', 'SELinux troubleshoot server'], htop: ['local', '3.3.0-5.el10', 'Interactive process viewer'],
+  'setools-console': ['AppStream', '4.5.1-3.el10', 'Policy analysis command-line tools for SELinux'], 'setroubleshoot-server': ['AppStream', '3.3.35-1.el10', 'SELinux troubleshoot server'], htop: ['local', '3.3.0-5.el10', 'Interactive process viewer'], nmon: ['local', '16p-6.el10', 'Performance monitoring tool for Linux'], 'lab-agent': ['local', '2.4.1-1.el10', 'Monitoring agent for the lab environment'],
 };
 const BASE_PKGS = ['bash', 'coreutils', 'systemd', 'openssh-server', 'openssh-clients', 'chrony', 'firewalld', 'tuned', 'cronie', 'NetworkManager', 'policycoreutils-python-utils', 'policycoreutils', 'lvm2', 'xfsprogs', 'e2fsprogs', 'vim-enhanced', 'nano', 'sudo', 'tar', 'bzip2', 'gzip', 'xz', 'rsyslog', 'audit', 'dnf', 'rpm', 'util-linux', 'parted', 'acl', 'grubby', 'kernel', 'man-db', 'bash-completion', 'iproute'];
 const CMD_PKG = { tree: 'tree', flatpak: 'flatpak', 'mkfs.vfat': 'dosfstools', 'mkfs.fat': 'dosfstools', mkdosfs: 'dosfstools', fatlabel: 'dosfstools', showmount: 'nfs-utils', at: 'at', atq: 'at', atrm: 'at', batch: 'at', git: 'git', wget: 'wget', tmux: 'tmux', htop: 'htop', 'stress-ng': 'stress-ng', dig: 'bind-utils', host: 'bind-utils', nslookup: 'bind-utils', nc: 'nmap-ncat', zip: 'zip', unzip: 'unzip', rsync: 'rsync', sealert: 'setroubleshoot-server', sesearch: 'setools-console', semanage: 'policycoreutils-python-utils' };
 const PKG_SVC = { httpd: ['httpd'], autofs: ['autofs'], 'nfs-utils': ['nfs-server'], at: ['atd'], vsftpd: ['vsftpd'], 'mariadb-server': ['mariadb'], nginx: ['nginx'], cockpit: ['cockpit.socket'] };
 function pkgInstalled(s, n) { return s.pkgs.includes(n); }
+// Installed version: s.pkgVer holds packages that are older than the repositories offer.
+function pkgVer(s, n) { return (s.pkgVer && s.pkgVer[n]) || (PKGS[n] ? PKGS[n][1] : '1.0-1.el10'); }
+function pkgOutdated(s, n) { return !!(s.pkgVer && s.pkgVer[n] && PKGS[n] && s.pkgVer[n] !== PKGS[n][1]); }
+// RPM files published on web servers in the lab network (dnf install URL / rpm -ivh URL).
+const REMOTE_RPMS = { 'http://materials.example.com/rpms/nmon-16p-6.el10.x86_64.rpm': 'nmon', 'http://materials.example.com/rpms/lab-agent-2.4.1-1.el10.x86_64.rpm': 'lab-agent', 'http://content.example.com/rhel10.0/x86_64/extras/nmon-16p-6.el10.x86_64.rpm': 'nmon' };
 function installPkg(s, n) {
   if (pkgInstalled(s, n)) return; s.pkgs.push(n);
   for (const sv of PKG_SVC[n] || []) if (!s.svc[sv]) s.svc[sv] = { en: false, act: false, masked: false };
@@ -108,7 +113,7 @@ function installPkg(s, n) {
   if (n === 'vsftpd') { mkdirp(s, R, '/var/ftp/pub'); mkdirp(s, R, '/etc/vsftpd'); writeFile(s, R, '/etc/vsftpd/vsftpd.conf', 'anonymous_enable=NO\nlocal_enable=YES\nwrite_enable=YES\nlisten=NO\nlisten_ipv6=YES\n'); relabel(s, '/var/ftp'); }
   if (n === 'tree') { writeFile(s, R, '/usr/bin/tree', '\x7fELF'); get(s, '/usr/bin/tree').mode = 0o755; }
 }
-function removePkg(s, n) { s.pkgs = s.pkgs.filter(x => x !== n); for (const sv of PKG_SVC[n] || []) delete s.svc[sv]; }
+function removePkg(s, n) { s.pkgs = s.pkgs.filter(x => x !== n); if (s.pkgVer) delete s.pkgVer[n]; for (const sv of PKG_SVC[n] || []) delete s.svc[sv]; }
 const HTTPD_CONF = `#
 # This is the main Apache HTTP server configuration file.
 #
@@ -281,7 +286,7 @@ function newMachine() {
   sysU('root', 0, 0, '/root', '/bin/bash', 'Super User'); sysU('bin', 1, 1, '/bin', '/sbin/nologin', 'bin'); sysU('daemon', 2, 2, '/sbin', '/sbin/nologin', 'daemon'); sysU('adm', 3, 4, '/var/adm', '/sbin/nologin', 'adm');
   sysU('nobody', 65534, 65534, '/', '/sbin/nologin', 'Kernel Overflow User'); sysU('sshd', 74, 74, '/usr/share/empty.sshd', '/sbin/nologin', 'Privilege-separated SSH'); sysU('chrony', 992, 992, '/var/lib/chrony', '/sbin/nologin', 'chrony system user');
   s.users.root.pw = phash('redhat');
-  seedFiles(s);
+  seedFiles(s); seedDocs(s);
   addUser(s, 'student', { uid: 1000, gecos: 'Student User', groups: ['wheel'] }); s.users.student.pw = phash('student');
   for (const n of ['sshd', 'chronyd', 'firewalld', 'crond', 'tuned', 'NetworkManager', 'auditd', 'rsyslog']) s.svc[n] = { en: true, act: true, masked: false };
   s.svc['systemd-journald'] = { en: true, act: true, masked: false, static: true };
@@ -327,7 +332,7 @@ function seConfigMode(s) { const t = tryRead(s, '/etc/selinux/config') || ''; co
 // ---------- boot ----------
 function boot(s) {
   const errs = [];
-  s.procs = baseProcs().concat((s.procs || []).filter(p => p.keep)); s.hostname.transient = null; s.emergency = false;
+  s.procs = baseProcs().concat((s.procs || []).filter(p => p.keep)); s.hostname.transient = null; s.emergency = false; s.conn = null; s.curTarget = s.defTarget;
   const sm = seConfigMode(s);
   s.se.mode = sm === 'permissive' ? 'permissive' : sm === 'disabled' ? 'disabled' : 'enforcing';
   if (!['enforcing', 'permissive', 'disabled'].includes(sm)) errs.push('SELinux: invalid SELINUX= value in /etc/selinux/config — system falls back to enforcing');

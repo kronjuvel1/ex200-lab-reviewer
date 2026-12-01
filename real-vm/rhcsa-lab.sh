@@ -8,12 +8,16 @@
 #   sudo ./rhcsa-lab.sh check  all        # grade everything
 #
 # Use a THROWAWAY VM WITH A SNAPSHOT. Storage tasks need spare, empty disks:
-#   DISK1=/dev/vdb DISK2=/dev/vdc sudo -E ./rhcsa-lab.sh setup lvm-new
+#   DISK1=/dev/vdb DISK2=/dev/vdc DISK3=/dev/vdd sudo -E ./rhcsa-lab.sh setup lvm-new
+# Two-machine tasks (scp, ssh-remote) use SERVERB=<host> when root here can already ssh to
+# root@SERVERB with a key; otherwise this machine (localhost) stands in for serverb.
 # Tasks marked [reboot] must also pass after you reboot — run "check" again after rebooting.
 # Task names, wording and default values match the "Classic" variants of the RHCSA 10 Lab web app.
 set -u
 DISK1=${DISK1:-/dev/vdb}
 DISK2=${DISK2:-/dev/vdc}
+DISK3=${DISK3:-/dev/vdd}
+SERVERB=${SERVERB:-localhost}
 LAB=/root/rhcsa-lab
 PASS=0; FAIL=0
 G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; B=$'\e[1m'; N=$'\e[0m'
@@ -30,20 +34,25 @@ require_empty() { disk_empty "$1" || die "$1 is not empty. Wipe it yourself (wip
 pkg() { rpm -q "$1" &>/dev/null || dnf install -y "$1" >/dev/null || die "could not install $1 (are repos configured?)"; }
 active()  { systemctl is-active  "$1" &>/dev/null; }
 enabled() { systemctl is-enabled "$1" &>/dev/null; }
+# Run a command on serverb as root (or here, when localhost stands in for it).
+onb() { if [ "$SERVERB" = localhost ]; then bash -c "$1"; else ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "root@$SERVERB" "$1"; fi; }
 
-TASKS="grep-words tar-bz2 links find-julia logs-secure httpd flatpak-remove script-greet script-mkusers script-count target tuned procs journal grub-arg swap-part lvm-new lv-extend vg-extend vfat-label nfs autofs cron at timer chrony hostname fw-services users uid aging sudo userdel setgid acl perm-fix umask ssh-key se-enforcing se-port se-fcontext se-bool"
+TASKS="grep-words tar-bz2 links find-julia logs-secure docs httpd flatpak-remove script-greet script-mkusers script-count scp target target-now tuned procs journal grub-arg swap-part lvm-new lv-extend vg-extend lvm-remove vfat-label nfs autofs cron at timer chrony hostname fw-services users uid aging sudo userdel setgid acl perm-fix umask ssh-key ssh-remote se-enforcing se-port se-fcontext se-bool"
 declare -A DESC=(
  [grep-words]="Lines of $LAB/words containing 'strato' → /root/lines.txt (original order)"
  [tar-bz2]="bzip2 tar archive of /usr/local → /root/backup.tar.bz2"
  [links]="Hard link /root/hosts.hard and symlink /root/hosts.soft to /etc/hosts"
  [find-julia]="Copy all regular files owned by julia into /root/findfiles/"
  [logs-secure]="Lines of $LAB/secure containing 'Failed password' → /root/failed.txt"
+ [docs]="man page for the crontab file format → /root/manpage.txt as name(N); copy the example sudoers from /usr/share/doc to /root/sudoers.example"
  [httpd]="[reboot] httpd installed, running, enabled; http allowed permanently"
  [flatpak-remove]="Remove the flatpak app org.gnome.TextEditor (needs Internet: flathub)"
  [script-greet]="/usr/local/bin/greet: me→you, you→me, else 'Usage: greet me|you' + exit 1"
  [script-mkusers]="/usr/local/bin/mkusers FILE: create users from file, skip existing; no arg → usage, exit 2"
  [script-count]="/root/countfiles.sh DIR...: prints 'DIR: N' regular files directly inside"
+ [scp]="Copy /srv/reports/inventory.csv to operator's home on serverb ($SERVERB); copy serverb:/etc/app/settings.conf to /root/serverb-settings.conf"
  [target]="[reboot] Default target multi-user.target"
+ [target-now]="Switch the running system to multi-user.target for this boot only; default stays graphical.target"
  [tuned]="[reboot] Recommended tuned profile active"
  [procs]="Kill the CPU hog started by setup; renice the 'sleep 7777' process to 10"
  [journal]="[reboot] Persistent systemd journal"
@@ -52,6 +61,7 @@ declare -A DESC=(
  [lvm-new]="[reboot] VG datavg (PE 16M) on 2 GiB partition of DISK1; LV datalv 50 extents ext4 on /mnt/data by UUID"
  [lv-extend]="[reboot] Grow vgsrv/database (on DISK2) to 600 MiB with its filesystem"
  [vg-extend]="[reboot] Add whole DISK2 to appvg (on DISK1) and grow applv by 1 GiB"
+ [lvm-remove]="[reboot] Remove oldvg/oldlv (mounted on /old, in fstab), the VG, the PV and partition 1 of DISK3; remove the PV label from DISK3 partition 2"
  [vfat-label]="[reboot] 300 MiB VFAT partition on DISK2, label BACKUP, mounted on /mnt/backup by LABEL"
  [nfs]="[reboot] Mount localhost:/exports/share on /mnt/share persistently (setup creates a local export)"
  [autofs]="[reboot] autofs: /rhome/remoteuser1 → localhost:/rhome/remoteuser1 (local export)"
@@ -71,6 +81,7 @@ declare -A DESC=(
  [perm-fix]="quinn (devops) can create files in /srv/project and edit plan.txt; others no access"
  [umask]="natasha login shells get umask 027"
  [ssh-key]="natasha has an ed25519 key without passphrase that logs in to root@localhost"
+ [ssh-remote]="ravi logs in to ravi@serverb ($SERVERB) with an ed25519 key (no password) and created ~/from-servera there"
  [se-enforcing]="[reboot] SELinux enforcing now and in /etc/selinux/config"
  [se-port]="[reboot] httpd on port 82: SELinux port label, firewall 82/tcp permanent, enabled & running"
  [se-fcontext]="[reboot] Content in /srv/web served by httpd with persistent fcontext rule"
@@ -84,6 +95,11 @@ setup_logs-secure() { mkdir -p $LAB; printf '%s\n' 'Dec  1 08:20:11 servera sshd
 setup_flatpak-remove() { pkg flatpak; flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; flatpak install -y flathub org.gnome.TextEditor org.gnome.Calculator; }
 setup_script-mkusers() { ensure_user harry; }
 setup_script-count() { mkdir -p /srv/a /srv/b/sub; touch /srv/a/1.txt /srv/a/2.txt /srv/a/3.log /srv/b/only.txt /srv/b/sub/deep.txt; }
+setup_docs() { rpm -q man-pages &>/dev/null || dnf install -y man-pages man-db >/dev/null 2>&1 || info "Install man-pages if man 5 crontab is missing."; rm -f /root/manpage.txt /root/sudoers.example; }
+setup_scp() { mkdir -p /srv/reports; printf 'id,item,qty\n1,widget,64\n2,gadget,17\n3,doohickey,8\n' > /srv/reports/inventory.csv; onb 'id operator &>/dev/null || { useradd operator && echo redhat | passwd --stdin operator >/dev/null; }; mkdir -p /etc/app; printf "# app settings on serverb\nlisten_port=8443\nlog_level=warn\nowner=operator\n" > /etc/app/settings.conf; chmod 644 /etc/app/settings.conf' || die "could not prepare serverb ($SERVERB) — root needs key-based ssh to it"; info "serverb is $SERVERB."; }
+setup_target-now() { systemctl set-default graphical.target >/dev/null 2>&1; systemctl isolate graphical.target; info "Default and running target are now graphical.target."; }
+setup_lvm-remove() { require_empty $DISK3; parted -s $DISK3 mklabel gpt mkpart oldvg 1MiB 1025MiB set 1 lvm on mkpart spare 1025MiB 1537MiB set 2 lvm on; udevadm settle; vgcreate oldvg ${DISK3}1 >/dev/null && pvcreate -q ${DISK3}2 && lvcreate -y -n oldlv -L 500M oldvg >/dev/null && mkfs.xfs -q /dev/oldvg/oldlv && mkdir -p /old && echo "UUID=$(blkid -s UUID -o value /dev/oldvg/oldlv) /old xfs defaults 0 0" >> /etc/fstab && systemctl daemon-reload && mount /old; }
+setup_ssh-remote() { ensure_user ravi; onb 'id ravi &>/dev/null || { useradd ravi && echo redhat | passwd --stdin ravi >/dev/null; }' || die "could not prepare serverb ($SERVERB)"; info "serverb is $SERVERB."; }
 setup_tuned() { tuned-adm profile balanced; }
 setup_procs() { ensure_user batchsvc; su -s /bin/bash batchsvc -c 'nohup sh -c "while :; do :; done" >/dev/null 2>&1 &'; nohup sleep 7777 >/dev/null 2>&1 & info "Started a CPU hog (user batchsvc) and 'sleep 7777'."; }
 setup_lv-extend() { require_empty $DISK2; parted -s $DISK2 mklabel gpt mkpart db 1MiB 2049MiB set 1 lvm on; udevadm settle; vgcreate vgsrv ${DISK2}1 >/dev/null && lvcreate -y -n database -L 300M vgsrv >/dev/null && mkfs.xfs -q /dev/vgsrv/database && mkdir -p /srv/db && echo "/dev/vgsrv/database /srv/db xfs defaults 0 0" >> /etc/fstab && systemctl daemon-reload && mount /srv/db && echo "important data" > /srv/db/records.db; }
@@ -119,6 +135,11 @@ check_flatpak-remove() { t "TextEditor removed" '! flatpak list --app | grep -q 
 check_script-greet() { t "executable" '[ -x /usr/local/bin/greet ]'; t "greet me → you" '[ "$(/usr/local/bin/greet me)" = you ]'; t "greet you → me" '[ "$(/usr/local/bin/greet you)" = me ]'; t "other → usage, exit 1" '/usr/local/bin/greet xyz | grep -q "Usage: greet me|you"; [ ${PIPESTATUS[0]} -eq 1 ]'; }
 check_script-mkusers() { t "executable" '[ -x /usr/local/bin/mkusers ]'; printf 'labalpha\nlabbeta\nharry\n' > /tmp/u.txt; /usr/local/bin/mkusers /tmp/u.txt >/dev/null 2>&1; t "creates listed users" 'id labalpha && id labbeta'; userdel -r labalpha &>/dev/null; userdel -r labbeta &>/dev/null; t "no arg → usage, exit 2" '/usr/local/bin/mkusers | grep -q "Usage: mkusers FILE"; [ ${PIPESTATUS[0]} -eq 2 ]'; }
 check_script-count() { t "executable" '[ -x /root/countfiles.sh ]'; t "output is '/srv/a: 3' and '/srv/b: 1'" '[ "$(/root/countfiles.sh /srv/a /srv/b | tr -s " ")" = "$(printf "/srv/a: 3\n/srv/b: 1")" ]'; }
+check_docs() { t "/root/manpage.txt says crontab(5)" '[ "$(tr -d " \n" < /root/manpage.txt | tr A-Z a-z)" = "crontab(5)" ]'; t "/root/sudoers.example is the example from /usr/share/doc" 'f=$(find /usr/share/doc -type f -name sudoers | head -1); [ -n "$f" ] && cmp -s "$f" /root/sudoers.example'; }
+check_scp() { t "inventory.csv is in operator's home on serverb" '[ "$(onb "cat ~operator/inventory.csv")" = "$(cat /srv/reports/inventory.csv)" ]'; t "...owned by operator" '[ "$(onb "stat -c %U ~operator/inventory.csv")" = operator ]'; t "/root/serverb-settings.conf matches serverb:/etc/app/settings.conf" '[ "$(onb "cat /etc/app/settings.conf")" = "$(cat /root/serverb-settings.conf)" ]'; }
+check_target-now() { t "multi-user.target active, graphical.target not" 'active multi-user.target && ! active graphical.target'; t "default target is still graphical.target" '[ "$(systemctl get-default)" = graphical.target ]'; }
+check_lvm-remove() { t "/old not mounted" '! findmnt /old'; t "no /old in /etc/fstab" '! grep -qE "\s/old\s" /etc/fstab'; t "VG oldvg gone" '! vgs oldvg'; t "partition ${DISK3}1 deleted" '[ ! -b ${DISK3}1 ]'; t "partition ${DISK3}2 kept" '[ -b ${DISK3}2 ]'; t "${DISK3}2 is no longer a PV" '! pvs ${DISK3}2'; }
+check_ssh-remote() { t "ravi has an ed25519 key" '[ -f /home/ravi/.ssh/id_ed25519 ] && ssh-keygen -y -P "" -f /home/ravi/.ssh/id_ed25519'; t "ravi → ravi@serverb by key, no password" 'su - ravi -c "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new ravi@$SERVERB true"'; t "serverb:~ravi/from-servera exists, owned by ravi" '[ "$(onb "stat -c %U ~ravi/from-servera")" = ravi ]'; }
 check_target() { t "default target is multi-user" '[ "$(systemctl get-default)" = multi-user.target ]'; }
 check_tuned() { t "active profile = recommended" '[ "$(tuned-adm active | awk -F": " "{print \$2}")" = "$(tuned-adm recommend)" ]'; t "tuned enabled & running" 'enabled tuned && active tuned'; }
 check_procs() { t "CPU hog of batchsvc gone" '! pgrep -u batchsvc -f "while :"'; t "sleep 7777 still running" 'pgrep -f "sleep 7777"'; t "sleep 7777 has nice 10" '[ "$(ps -o ni= -p $(pgrep -f "sleep 7777" | head -1) | tr -d " ")" = 10 ]'; }
@@ -169,5 +190,5 @@ case $cmd in
          list=$task; [ "$task" = all ] && list=$TASKS
          for k in $list; do [[ " $TASKS " == *" $k "* ]] || die "unknown task $k"; echo "${B}$k${N} — ${DESC[$k]}"; "check_$k"; done
          echo; echo "${B}$PASS passed, $FAIL failed${N}"; [ $FAIL -eq 0 ] ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
